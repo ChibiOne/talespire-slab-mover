@@ -92,3 +92,12 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .pad .n { grid-area: n; } .pad .s { grid-area: s; } .pad .w { grid-area: w; } .pad .e { grid-area: e; }
 .pad .up { grid-area: up; } .pad .down { grid-area: down; }
 .pad button { min-height: 32px; padding: 0; }
+
+.turn { margin-top: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #181a1f; }
+.turn-line { font-size: 14px; }
+.turn-line.over { color: #f0a090; }
+.turn-line b { color: var(--accent); }
+.speed { display: flex; align-items: center; gap: 6px; flex: 1; color: var(--dim); }
+.speed input { width: 70px; min-height: 30px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: #101114; color: var(--text); font: inherit; }
+.steer { width: 100%; margin-top: 8px; }
+.steer.on { background: #2c2617; border-color: var(--accent); color: var(--accent); font-weight: 600; }

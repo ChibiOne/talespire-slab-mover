@@ -86,6 +86,21 @@ function render() {
     $("sel-count").textContent = `${state.lit} pieces lit` + (state.missing ? `, ${state.missing} not found` : "");
     $("nudge-hint").textContent = `Nudge: ${state.nudge} tile${state.nudge === 1 ? "" : "s"} sideways, ${state.rise} up/down. Hold to keep going.`;
     $("undo").disabled = !state.canUndo || state.busy;
+    const turn = $("turn-text");
+    turn.replaceChildren();
+    const over = state.speed > 0 && state.moved > state.speed + 0.01;
+    turn.parentElement.classList.toggle("over", over);
+    if (state.moved === 0 && state.path === 0) turn.textContent = "Not moved this turn";
+    else {
+      turn.append("Moved ", Object.assign(document.createElement("b"), { textContent: `${state.moved} ${state.unit}` }));
+      if (state.speed > 0) turn.append(` of ${state.speed}` + (over ? " (over!)" : ""));
+      if (state.path > state.moved + 0.5) turn.append(` · path ${state.path}`);
+    }
+    $("unit").textContent = state.unit;
+    if (document.activeElement !== $("speed")) $("speed").value = state.speed || "";
+    const steer = $("steer");
+    steer.classList.toggle("on", state.steering);
+    steer.textContent = state.steering ? `Steering: WASD, PgUp/PgDn (click or ${state.steerKey} to stop)` : `Steer with WASD (${state.steerKey})`;
     for (const b of document.querySelectorAll("#selected [data-op=move], #selected [data-op=copy], #delete")) b.disabled = state.busy;
   }
   $("name-paste").textContent = state.indexNext ? `Waiting for a paste… (${state.indexNext})` : "Name the next paste";
@@ -184,6 +199,10 @@ $("delete").onclick = () => {
     $("delete").textContent = "Delete";
   }, 3000);
 };
+
+$("steer").onclick = () => send("steer");
+$("speed").onchange = () => send("speed", { x: Number($("speed").value) || 0 });
+$("speed").onkeydown = (e) => { if (e.key === "Enter") $("speed").blur(); };
 
 // nudges: once on press, then again while held (only when the last one has landed, so the ship keeps pace)
 for (const b of document.querySelectorAll("[data-nudge]")) {

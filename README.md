@@ -27,6 +27,13 @@ The controls are in the **Slab Mover** symbiote (side panel). The plugin does th
 - **Delete** (click twice, or the Delete key).
 - **Nudge**: the arrow pad moves the selected ship a tile; Up and Down move it half a tile. Hold a button to keep
   going. Numpad nudges exist but are off by default (`NumpadNudges`), because TaleSpire's camera uses those keys.
+- **Steer** (panel button, or Ctrl+Shift+S): WASD moves the selected ship a step at a time, relative to the camera
+  (W is away from you), and PageUp/PageDown raise and lower it. Holding a key keeps it going, one step each time the
+  last has landed. Meanwhile the camera's keyboard move and height keys are switched off (Q/E still turn it, and the
+  mouse works as usual). Escape or the button stops steering.
+- **Turn measuring**: give the ship a speed (in the campaign's distance unit). The panel shows how far its centre has
+  moved since *New turn*, as a straight line and as the path taken, and a line with the distance is drawn on the board
+  from the turn's start (for the GM). Over its speed, both go red.
 - **Undo move**: takes the last straight move back. Ctrl+Z stays the game's own undo.
 - **Add box / Remove box**: adds or removes the pieces in the game's box selection.
 - **Let go** (or Escape) ends the selection.
@@ -57,6 +64,7 @@ in the r2modman profile. It builds against the game's own libraries (`TaleSpire_
 
 ## Status
 
+0.3.0: steering with WASD (camera keys off meanwhile); per-ship speed and a turn line measured from the ship's centre.
 0.2.1: ship lists and the library are written with the plugin's own JSON. Unity's JsonUtility had saved every
 board's ship list as `{}`, so ships vanished from the panel. A board that is briefly loading no longer reloads its list.
 0.2.0: controls moved to a side-panel symbiote (the in-game window let clicks through to the board); a moved ship

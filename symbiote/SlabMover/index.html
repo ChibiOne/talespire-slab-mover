@@ -34,6 +34,14 @@
         <button data-op="copy" title="Place a copy, as a new ship (Ctrl+C)">Copy</button>
         <button id="delete" class="danger" title="Delete exactly this ship's pieces">Delete</button>
       </div>
+      <div class="turn">
+        <div class="turn-line"><span id="turn-text">Not moved this turn</span></div>
+        <div class="row">
+          <label class="speed">Speed <input id="speed" type="number" min="0" step="5" inputmode="decimal"> <span id="unit">ft</span></label>
+          <button data-op="newTurn" title="Start measuring again from where the ship is now">New turn</button>
+        </div>
+      </div>
+      <button id="steer" class="steer" title="WASD moves the ship (relative to the camera), PageUp/PageDown raise and lower it; the camera stays put">Steer with WASD</button>
       <div class="pad" aria-label="Nudge">
         <button data-nudge="0,0,1" class="n" title="North">▲</button>
         <button data-nudge="-1,0,0" class="w" title="West">◀</button>

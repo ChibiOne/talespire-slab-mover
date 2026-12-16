@@ -26,6 +26,7 @@ namespace SlabMover
     public class Ship
     {
         public string name;
+        public float speed;   // per round, in the campaign's first distance unit (0: not set)
         public List<PieceKey> pieces = new List<PieceKey>();
     }
 
@@ -90,7 +91,7 @@ namespace SlabMover
             {
                 var pieces = new List<string>();
                 foreach (var k in ship.pieces) pieces.Add($"[{Json.Str(k.a)},{k.x},{k.y},{k.z},{k.r}]");
-                ships.Add("{\"name\":" + Json.Str(ship.name) + ",\"pieces\":" + Json.Arr(pieces, ",\n  ") + "}");
+                ships.Add("{\"name\":" + Json.Str(ship.name) + ",\"speed\":" + Json.Num(ship.speed) + ",\"pieces\":" + Json.Arr(pieces, ",\n  ") + "}");
             }
             return "{\"ships\":" + Json.Arr(ships, ",\n") + "}\n";
         }
@@ -102,7 +103,7 @@ namespace SlabMover
             foreach (var o in root.GetArr("ships"))
             {
                 if (!(o is Dictionary<string, object> s) || s.GetStr("name") == null) continue;
-                var ship = new Ship { name = s.GetStr("name") };
+                var ship = new Ship { name = s.GetStr("name"), speed = (float)s.GetNum("speed") };
                 foreach (var p in s.GetArr("pieces"))
                     if (p is List<object> v && v.Count == 5 && v[0] is string a)
                         ship.pieces.Add(new PieceKey { a = a, x = (int)(double)v[1], y = (int)(double)v[2], z = (int)(double)v[3], r = (int)(double)v[4] });

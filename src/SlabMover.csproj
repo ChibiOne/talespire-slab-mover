@@ -31,6 +31,7 @@
     <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(Managed)/UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.Collections"><HintPath>$(Managed)/Unity.Collections.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.InputSystem"><HintPath>$(Managed)/Unity.InputSystem.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.Mathematics"><HintPath>$(Managed)/Unity.Mathematics.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Bouncyrock.TaleSpire.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Bouncyrock.TaleSpire.DataModel.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.DataModel.Runtime.dll</HintPath><Private>false</Private></Reference>

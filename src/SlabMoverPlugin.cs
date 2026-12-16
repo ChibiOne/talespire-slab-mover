@@ -18,6 +18,7 @@ using DataModel;
 using HarmonyLib;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace SlabMover
 {
@@ -26,7 +27,7 @@ namespace SlabMover
     {
         public const string Guid = "org.chibi.slabmover";
         public const string Name = "Slab Mover";
-        public const string Version = "0.2.1";
+        public const string Version = "0.3.0";
 
         internal static SlabMoverPlugin Instance;
         internal static ManualLogSource Log;
@@ -36,6 +37,7 @@ namespace SlabMover
         private ConfigEntry<float> _nudgeStep;
         private ConfigEntry<float> _nudgeRise;
         private ConfigEntry<bool> _nudgeKeys;
+        private ConfigEntry<KeyboardShortcut> _steerKey;
         private ConfigEntry<int> _port;
         private ConfigEntry<string> _token;
 
@@ -50,6 +52,12 @@ namespace SlabMover
         private string _boardKey;
         private float3 _queuedShift;            // nudges asked for while a move was finishing
 
+        // steering: WASD moves the selected ship (relative to the camera), PageUp/PageDown raise and lower it, and the
+        // camera's keyboard move and height actions are switched off meanwhile (Q/E still turn it; the mouse works)
+        private bool _steering;
+        private readonly List<InputAction> _muted = new List<InputAction>();
+        private readonly TurnTracker _turns = new TurnTracker();
+
         private void Awake()
         {
             Instance = this;
@@ -60,6 +68,8 @@ namespace SlabMover
             _nudgeRise = Config.Bind("Moving", "NudgeRiseTiles", 0.5f, new ConfigDescription("How far a nudge moves a ship up or down, in tiles.", new AcceptableValueRange<float>(0.25f, 10f)));
             _nudgeKeys = Config.Bind("Moving", "NumpadNudges", false,
                 "Numpad 8/2/4/6 north/south/west/east, 9/3 up/down nudge the selected ship. Off by default: TaleSpire's camera moves with them too.");
+            _steerKey = Config.Bind("Keys", "Steer", new KeyboardShortcut(KeyCode.S, KeyCode.LeftControl, KeyCode.LeftShift),
+                "Turns steering on and off: WASD moves the selected ship, PageUp/PageDown raise and lower it, and the camera keeps off those keys.");
             _port = Config.Bind("Panel", "Port", 47914, new ConfigDescription("Where the symbiote finds the plugin (127.0.0.1 only).", new AcceptableValueRange<int>(1024, 65535)));
             _token = Config.Bind("Panel", "Token", "", "Shared with the symbiote through its connection.js; made on first run.");
             if (string.IsNullOrEmpty(_token.Value)) _token.Value = System.Guid.NewGuid().ToString("N") + System.Guid.NewGuid().ToString("N");
@@ -78,7 +88,11 @@ namespace SlabMover
             Logger.LogInfo($"{Name} {Version} loaded");
         }
 
-        private void OnDestroy() => _server?.Dispose();
+        private void OnDestroy()
+        {
+            SetSteering(false);
+            _server?.Dispose();
+        }
 
         /// <summary>Tells the symbiote where to find this plugin: connection.js in its own folder.</summary>
         private void WriteConnection()
@@ -122,9 +136,23 @@ namespace SlabMover
             {
                 // pieces come and go (moves, edits): look them up again now and then, and keep them lit
                 _relightAt = Time.unscaledTime + 0.5f;
-                if (!Mover.Busy) _lit = Pieces.Resolve(board, Selected, out _missing);
+                if (!Mover.Busy)
+                {
+                    _lit = Pieces.Resolve(board, Selected, out _missing);
+                    if (_lit.Count > 0)
+                    {
+                        Bounds box = Pieces.BoxOf(_lit);
+                        _turns.Observe(_selected, new float3(box.center.x, box.min.y, box.center.z));
+                    }
+                }
                 Mover.Highlight(board, _lit, true);
             }
+            if (Selected != null) _turns.Draw(_selected, Selected.speed);
+            else _turns.Hide();
+
+            if (_steerKey.Value.IsDown()) SetSteering(!_steering);
+            if (_steering && (Selected == null || !LocalClient.IsInGmMode)) SetSteering(false);
+            if (_steering) Steer();
 
             if (!Mover.Busy && math.any(_queuedShift != float3.zero))
             {
@@ -140,6 +168,7 @@ namespace SlabMover
             else if (ctrl && Input.GetKeyDown(KeyCode.C)) Mover.BeginPlace(Selected, move: false);
             // plain Delete only: Ctrl+Shift+Delete belongs to Board Prune
             else if (!ctrl && !Input.GetKey(KeyCode.LeftShift) && !Input.GetKey(KeyCode.RightShift) && Input.GetKeyDown(KeyCode.Delete)) DeleteSelected();
+            else if (Input.GetKeyDown(KeyCode.Escape) && _steering) SetSteering(false);
             else if (Input.GetKeyDown(KeyCode.Escape) && !Mover.Placing) Select(null);
 
             if (!_nudgeKeys.Value) return;
@@ -162,12 +191,76 @@ namespace SlabMover
             if (key == _boardKey) return;
             Select(null);
             Mover.Cancel();
+            _turns.Clear();
             _boardKey = key;
             ShipIndex.Load(CampaignSessionManager.Id.ToString(), BoardSessionManager.CurrentBoardInfo.Id.ToString());
         }
 
+        private void SetSteering(bool on)
+        {
+            _steering = on && Selected != null;
+            if (_steering)
+            {
+                MuteCamera();
+                Say($"Steering {_selected}: WASD to move, PageUp/PageDown up and down. {_steerKey.Value} or Escape to stop.");
+            }
+            else
+            {
+                foreach (var action in _muted) action.Enable();
+                if (_muted.Count > 0) Say("Steering off.");
+                _muted.Clear();
+            }
+        }
+
+        private void MuteCamera()
+        {
+            var map = ControllerManager.InGameMap;
+            if (map == null) return;
+            foreach (var action in new[] { map.KbCameraMove, map.KbCameraVertical })
+            {
+                // checked every frame: the game may switch its action maps back on (tools, menus)
+                if (action == null || !action.enabled) continue;
+                action.Disable();
+                if (!_muted.Contains(action)) _muted.Add(action);
+            }
+        }
+
+        private void Steer()
+        {
+            MuteCamera();
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if (ctrl || Mover.Placing) return;
+            // the camera's facing, snapped to the board's axes: W is away from you whichever way you look
+            float3 forward = new float3(0, 0, 1);
+            var cam = CameraController.GetCamera();
+            if (cam != null)
+            {
+                Vector3 f = cam.transform.forward;
+                forward = math.abs(f.x) > math.abs(f.z) ? new float3(math.sign(f.x), 0, 0) : new float3(0, 0, math.sign(f.z));
+            }
+            float3 right = new float3(forward.z, 0, -forward.x);
+            float step = _nudgeStep.Value, rise = _nudgeRise.Value;
+            float3 Dir(bool down)
+            {
+                float3 d = float3.zero;
+                bool Key(KeyCode k) => down ? Input.GetKeyDown(k) : Input.GetKey(k);
+                if (Key(KeyCode.W)) d += forward * step;
+                if (Key(KeyCode.S)) d -= forward * step;
+                if (Key(KeyCode.D)) d += right * step;
+                if (Key(KeyCode.A)) d -= right * step;
+                if (Key(KeyCode.PageUp)) d.y += rise;
+                if (Key(KeyCode.PageDown)) d.y -= rise;
+                return d;
+            }
+            float3 pressed = Dir(down: true);
+            if (math.any(pressed != float3.zero)) _queuedShift += pressed;
+            // held keys keep it going, one step each time the last has landed
+            else if (!Mover.Busy && math.all(_queuedShift == float3.zero)) _queuedShift += Dir(down: false);
+        }
+
         private void Select(string name)
         {
+            if (name != _selected) SetSteering(false);
             if (_lit.Count > 0) Mover.Highlight(BoardSessionManager.Board, _lit, false);
             _lit = new List<LivePiece>();
             _missing = 0;
@@ -217,6 +310,12 @@ namespace SlabMover
                 ("missing", Json.Num(_missing)),
                 ("nudge", Json.Num(_nudgeStep.Value)),
                 ("rise", Json.Num(_nudgeRise.Value)),
+                ("steering", Json.Bool(_steering)),
+                ("steerKey", Json.Str(_steerKey.Value.ToString())),
+                ("speed", Json.Num(Selected?.speed ?? 0)),
+                ("moved", Json.Num(Math.Round(_turns.Distances(_selected).moved, 1))),
+                ("path", Json.Num(Math.Round(_turns.Distances(_selected).path, 1))),
+                ("unit", Json.Str(TurnTracker.Unit().name)),
                 ("ships", Rows(ShipIndex.Current.ships.Select(s => (s.name, s.pieces.Count)))),
                 ("library", Rows(Library.All.Select(s => (s.name, s.pieces)))));
         }
@@ -267,6 +366,7 @@ namespace SlabMover
                     if (named == null || string.IsNullOrWhiteSpace(cmd.newName)) return null;
                     named.name = ShipIndex.FreeName(cmd.newName);
                     if (_selected == cmd.name) _selected = named.name;
+                    _turns.Rename(cmd.name, named.name);
                     ShipIndex.Save();
                     // the design follows the ship's name
                     var design = Library.Find(cmd.name);
@@ -307,6 +407,17 @@ namespace SlabMover
                 case "undo":
                     Undo();
                     return null;
+                case "steer":
+                    SetSteering(!_steering);
+                    return null;
+                case "speed":
+                    ship.speed = math.max(0f, cmd.x);
+                    ShipIndex.Save();
+                    return null;
+                case "newTurn":
+                    _turns.NewTurn(ship.name);
+                    _relightAt = 0;
+                    return $"New turn for {ship.name}: measuring from here.";
                 case "save":
                     var all = Pieces.Resolve(BoardSessionManager.Board, ship, out _);
                     if (all.Count == 0) return $"None of {ship.name}'s pieces are here.";
