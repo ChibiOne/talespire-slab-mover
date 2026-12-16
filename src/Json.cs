@@ -65,10 +65,14 @@ namespace SlabMover
 
         // ---- reading: objects become Dictionary<string, object>, arrays List<object>, numbers double ----
 
+        // deeper than any file or command of ours; a parser that recursed without limit could be crashed (stack overflow,
+        // which nothing can catch) by a request of nested brackets
+        private const int MaxDepth = 32;
+
         public static object Parse(string text)
         {
             int at = 0;
-            object value = Value(text, ref at);
+            object value = Value(text, ref at, 0);
             Space(text, ref at);
             if (at != text.Length) throw new FormatException($"Unexpected text at {at}");
             return value;
@@ -79,8 +83,9 @@ namespace SlabMover
             while (at < s.Length && char.IsWhiteSpace(s[at])) at++;
         }
 
-        private static object Value(string s, ref int at)
+        private static object Value(string s, ref int at, int depth)
         {
+            if (depth > MaxDepth) throw new FormatException("Nested too deep");
             Space(s, ref at);
             if (at >= s.Length) throw new FormatException("Unexpected end");
             char c = s[at];
@@ -96,7 +101,7 @@ namespace SlabMover
                     string key = String(s, ref at);
                     Space(s, ref at);
                     Expect(s, ref at, ':');
-                    obj[key] = Value(s, ref at);
+                    obj[key] = Value(s, ref at, depth + 1);
                     Space(s, ref at);
                     if (s[at] == ',') { at++; continue; }
                     Expect(s, ref at, '}');
@@ -111,7 +116,7 @@ namespace SlabMover
                 if (s[at] == ']') { at++; return list; }
                 while (true)
                 {
-                    list.Add(Value(s, ref at));
+                    list.Add(Value(s, ref at, depth + 1));
                     Space(s, ref at);
                     if (s[at] == ',') { at++; continue; }
                     Expect(s, ref at, ']');

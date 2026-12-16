@@ -64,6 +64,7 @@ in the r2modman profile. It builds against the game's own libraries (`TaleSpire_
 
 ## Status
 
+0.3.2 (review fixes): request bodies read off the game's main thread and capped at 16 KB; JSON nesting limited; "null" origins refused; a failed move can no longer leave the plugin busy; moves wait for the ship to land instead of fixed delays (no mini delay when nobody is aboard); a board change mid-move saves nothing to the new board; safe library file names; name-the-next-paste can be cancelled; deleting a ship clears its turn line.
 0.3.1: minis aboard are put down with the game's own drop, so they move on every screen and keep their places.
 0.3.0: steering with WASD (camera keys off meanwhile); per-ship speed and a turn line measured from the ship's centre.
 0.2.1: ship lists and the library are written with the plugin's own JSON. Unity's JsonUtility had saved every

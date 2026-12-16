@@ -168,11 +168,22 @@ namespace SlabMover
 
         public static SavedSlab Find(string name) => All.Find(s => s.name == name);
 
+        /// <summary>The design's file: its name in letters, digits, space, - and _ only (whatever the platform thinks
+        /// a file name may hold), plus a short hash of the real name when anything had to be replaced, so "A/B" and
+        /// "A_B" never share a file.</summary>
         private static string FileOf(string name)
         {
             var safe = new System.Text.StringBuilder();
-            foreach (char c in name) safe.Append(Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0 ? '_' : c);
-            return Path.Combine(Folder, safe + ".json");
+            foreach (char c in name)
+                safe.Append(c < 128 && (char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_') ? c : '_');
+            string file = safe.ToString().Trim();
+            if (file != name || file.Length == 0)
+            {
+                uint h = 2166136261;
+                foreach (char c in name) h = (h ^ c) * 16777619;
+                file = $"{file} {h:x8}";
+            }
+            return Path.Combine(Folder, file + ".json");
         }
 
         /// <summary>Saves (or replaces) a design under its name.</summary>

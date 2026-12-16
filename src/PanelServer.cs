@@ -21,7 +21,11 @@ namespace SlabMover
     public class PanelServer : IDisposable
     {
         private readonly HttpListener _listener = new HttpListener();
-        private readonly ConcurrentQueue<HttpListenerContext> _waiting = new ConcurrentQueue<HttpListenerContext>();
+        private readonly ConcurrentQueue<(HttpListenerContext ctx, string body)> _waiting = new ConcurrentQueue<(HttpListenerContext, string)>();
+
+        // A command is a few hundred bytes. Anything bigger, of unknown length, or past a short queue is turned away on
+        // the network thread: the body is read there, never on Unity's main thread, so no caller can stall the game.
+        private const int MaxBody = 16 * 1024, MaxWaiting = 64;
         private readonly string _token;
 
         public PanelServer(int port, string token)
@@ -34,32 +38,74 @@ namespace SlabMover
 
         private void Accept(IAsyncResult result)
         {
+            HttpListenerContext ctx;
             try
             {
-                _waiting.Enqueue(_listener.EndGetContext(result));
+                ctx = _listener.EndGetContext(result);
             }
             catch (Exception)
             {
-                if (!_listener.IsListening) return;
+                ctx = null;
             }
             try
             {
-                _listener.BeginGetContext(Accept, null);
+                if (_listener.IsListening) _listener.BeginGetContext(Accept, null);
             }
             catch (Exception)
             {
                 // stopped
             }
+            if (ctx == null) return;
+            try
+            {
+                if (_waiting.Count >= MaxWaiting)
+                {
+                    Refuse(ctx, 503);
+                    return;
+                }
+                string body = null;
+                if (ctx.Request.HttpMethod == "POST")
+                {
+                    long length = ctx.Request.ContentLength64;
+                    if (length < 0 || length > MaxBody)
+                    {
+                        Refuse(ctx, 413);
+                        return;
+                    }
+                    var buffer = new byte[length];
+                    int read = 0;
+                    var stream = ctx.Request.InputStream;
+                    while (read < length)
+                    {
+                        int n = stream.Read(buffer, read, (int)length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    body = Encoding.UTF8.GetString(buffer, 0, read);
+                }
+                _waiting.Enqueue((ctx, body));
+            }
+            catch (Exception)
+            {
+                try { ctx.Response.Abort(); } catch { /* gone */ }
+            }
+        }
+
+        private static void Refuse(HttpListenerContext ctx, int status)
+        {
+            ctx.Response.StatusCode = status;
+            ctx.Response.Close();
         }
 
         /// <summary>Answers what has come in; call from the main thread.</summary>
         public void Serve(Func<string> state, Func<Command, string> command)
         {
-            while (_waiting.TryDequeue(out var ctx))
+            while (_waiting.TryDequeue(out var item))
             {
+                var ctx = item.ctx;
                 try
                 {
-                    Answer(ctx, state, command);
+                    Answer(ctx, item.body, state, command);
                 }
                 catch (Exception e)
                 {
@@ -69,7 +115,7 @@ namespace SlabMover
             }
         }
 
-        private void Answer(HttpListenerContext ctx, Func<string> state, Func<Command, string> command)
+        private void Answer(HttpListenerContext ctx, string body, Func<string> state, Func<Command, string> command)
         {
             var req = ctx.Request;
             string origin = req.Headers["Origin"];
@@ -94,8 +140,6 @@ namespace SlabMover
             }
             if (req.HttpMethod == "POST" && path == "/cmd")
             {
-                string body;
-                using (var reader = new StreamReader(req.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
                 Command cmd = null;
                 try
                 {
@@ -135,13 +179,14 @@ namespace SlabMover
             res.Close();
         }
 
-        /// <summary>Pages on this machine, symbiotes, and requests no page made.</summary>
+        /// <summary>Pages served from this machine (TaleSpire serves symbiotes from http://localhost:port), and requests
+        /// no page made. Not "null" (file:// pages, sandboxed frames). Every localhost page passes this, other symbiotes
+        /// included: the token is what keeps them out.</summary>
         private static bool LocalOrigin(string origin)
         {
-            if (string.IsNullOrEmpty(origin) || origin == "null") return true;
+            if (string.IsNullOrEmpty(origin)) return true;
             if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-            return (u.Scheme == "http" || u.Scheme == "talespire")
-                   && (u.Host == "localhost" || u.Host == "127.0.0.1" || u.Host == "[::1]" || u.Host == "symbiote");
+            return u.Scheme == "http" && (u.Host == "localhost" || u.Host == "127.0.0.1" || u.Host == "[::1]");
         }
 
         public void Dispose()

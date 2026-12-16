@@ -27,7 +27,7 @@ namespace SlabMover
     {
         public const string Guid = "org.chibi.slabmover";
         public const string Name = "Slab Mover";
-        public const string Version = "0.3.1";
+        public const string Version = "0.3.2";
 
         internal static SlabMoverPlugin Instance;
         internal static ManualLogSource Log;
@@ -286,7 +286,9 @@ namespace SlabMover
         {
             Ship ship = Selected;
             Select(null);
-            if (ship != null) Mover.Delete(ship);
+            if (ship == null) return;
+            _turns.NewTurn(ship.name); // its turn line goes with it
+            Mover.Delete(ship);
         }
 
         // ---- the panel ----
@@ -300,7 +302,7 @@ namespace SlabMover
                 ("version", Json.Str(Version)),
                 ("board", Json.Bool(board != null && _boardKey != null)),
                 ("gm", Json.Bool(LocalClient.IsInGmMode)),
-                ("busy", Json.Bool(Mover.Busy || Mover.Placing)),
+                ("busy", Json.Bool(Mover.Busy || Mover.Placing || math.any(_queuedShift != float3.zero))),
                 ("canUndo", Json.Bool(Mover.LastShip != null && !Mover.LastTurned)),
                 ("boxReady", Json.Bool(TilesSelectionBoardTool.TryGetWipSelection(out _))),
                 ("selected", Json.Str(Selected?.name)),
@@ -370,11 +372,11 @@ namespace SlabMover
                     ShipIndex.Save();
                     // the design follows the ship's name
                     var design = Library.Find(cmd.name);
-                    if (design != null && Library.Find(named.name) == null)
-                    {
-                        Library.Save(named.name, Convert.FromBase64String(design.code), design.pieces);
-                        Library.Remove(cmd.name);
-                    }
+                    if (design == null) return null;
+                    if (Library.Find(named.name) != null)
+                        return $"The library already has a design called {named.name}; {cmd.name}'s stays under its old name.";
+                    Library.Save(named.name, Convert.FromBase64String(design.code), design.pieces);
+                    Library.Remove(cmd.name);
                     return null;
                 case "place":
                     var saved = Library.Find(cmd.name);

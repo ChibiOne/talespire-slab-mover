@@ -29,6 +29,11 @@ async function poll() {
 
 async function send(op, extra = {}) {
   if (!base) return;
+  // show "working" at once; the poll after the answer puts the real state back
+  if (state && ["move", "copy", "delete", "nudge", "undo", "place"].includes(op)) {
+    state = { ...state, busy: true };
+    render();
+  }
   try {
     // text/plain keeps it a simple request (no preflight)
     const r = await fetch(`${base}/cmd`, {
@@ -103,7 +108,7 @@ function render() {
     steer.textContent = state.steering ? `Steering: WASD, PgUp/PgDn (click or ${state.steerKey} to stop)` : `Steer with WASD (${state.steerKey})`;
     for (const b of document.querySelectorAll("#selected [data-op=move], #selected [data-op=copy], #delete")) b.disabled = state.busy;
   }
-  $("name-paste").textContent = state.indexNext ? `Waiting for a paste… (${state.indexNext})` : "Name the next paste";
+  $("name-paste").textContent = state.indexNext ? `Waiting for a paste: ${state.indexNext} (click to cancel)` : "Name the next paste";
   $("from-box").disabled = !state.boxReady;
   $("from-box").title = state.boxReady ? "Make a ship of what the game's selection box holds" : "Draw a box round the ship with the game's selection tool first";
 }
@@ -212,7 +217,7 @@ for (const b of document.querySelectorAll("[data-nudge]")) {
   b.onpointerdown = () => {
     send("nudge", { x, y, z });
     stop();
-    timer = setInterval(() => { if (state && !state.busy) send("nudge", { x, y, z }); }, 350);
+    timer = setInterval(() => { if (state && !state.busy) send("nudge", { x, y, z }); }, 150);
   };
   b.onpointerup = stop;
   b.onpointerleave = stop;

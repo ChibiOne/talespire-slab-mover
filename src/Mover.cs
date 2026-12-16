@@ -36,7 +36,6 @@ namespace SlabMover
         {
             public Ship Ship;          // the ship moved, or null when pasting something new to index
             public string NewName;     // copy / index-next-paste: the name for what lands
-            public bool Move;
             public bool SaveToLibrary; // a newly named paste: its design goes in the library too
             public List<LivePiece> Pieces = new List<LivePiece>();
             public float3 Base;
@@ -44,8 +43,11 @@ namespace SlabMover
         }
 
         private static Pending _pending;
+        // bumped when the board changes or everything is cancelled: a landing from before then saves nothing
+        private static int _generation;
+        private const float LandingPoll = 0.1f, LandingTimeout = 3f;
         private static string _indexNextPaste;
-        private static NativeList<byte> _lastPacked;
+        private static NativeArray<byte> _lastPacked;
 
         public static bool Busy { get; private set; }
         public static string IndexNextPasteName => _indexNextPaste;
@@ -150,10 +152,17 @@ namespace SlabMover
             }
         }
 
+        /// <summary>Arms (or, asked again while armed, disarms) naming the next paste.</summary>
         public static void IndexNextPaste(string name)
         {
+            if (_indexNextPaste != null)
+            {
+                SlabMoverPlugin.Say($"Not naming the next paste after all (\"{_indexNextPaste}\").");
+                _indexNextPaste = null;
+                return;
+            }
             _indexNextPaste = ShipIndex.FreeName(name);
-            SlabMoverPlugin.Say($"The next slab you paste becomes \"{_indexNextPaste}\".");
+            SlabMoverPlugin.Say($"The next slab you paste becomes \"{_indexNextPaste}\". Click again to cancel.");
         }
 
         public static void Delete(Ship ship)
@@ -199,7 +208,7 @@ namespace SlabMover
             }
             pending = new Pending
             {
-                Ship = move ? ship : null, NewName = move ? null : ShipIndex.FreeName(ship.name + " copy"), Move = move,
+                Ship = move ? ship : null, NewName = move ? null : ShipIndex.FreeName(ship.name + " copy"),
                 Pieces = pieces, Base = basePos, CopiedId = copied.Id,
             };
             return true;
@@ -260,9 +269,8 @@ namespace SlabMover
             copied = null;
             error = null;
             if (_lastPacked.IsCreated) _lastPacked.Dispose();
-            _lastPacked = new NativeList<byte>(packed.Length, Allocator.Persistent);
-            foreach (byte b in packed) _lastPacked.Add(b);
-            switch (board.PushDataToTsClipboard(_lastPacked.AsArray(), out copied))
+            _lastPacked = new NativeArray<byte>(packed, Allocator.Persistent);
+            switch (board.PushDataToTsClipboard(_lastPacked, out copied))
             {
                 case PushToTsClipboardResult.Success:
                     return true;
@@ -392,7 +400,7 @@ namespace SlabMover
             foreach (var piece in Pieces.In(board, landing)) before.Add(piece.Key);
 
             var riders = new List<(CreatureBoardAsset mini, float3 at)>();
-            if (p.Move)
+            if (p.Ship != null)
             {
                 riders = Riders(p.Pieces);
                 foreach (var piece in p.Pieces) before.Remove(piece.Key); // gone by the time we look: anything there is new
@@ -409,46 +417,73 @@ namespace SlabMover
         private static IEnumerator AfterPaste(Pending p, Func<float3, float3> place, byte angle, Bounds landing, HashSet<string> before,
             List<(CreatureBoardAsset mini, float3 at)> riders)
         {
-            // one ship, one landing: close the slab tool (a frame on, once its click has finished with the slab)
-            yield return null;
-            if (p.CopiedId != 0 && BoardToolManager.CurrentTool is SlabBuilderBoardTool tool) tool.Back();
-            // the new pieces must be there before the minis are dropped onto them
-            yield return new WaitForSeconds(SlabMoverPlugin.MiniDelay);
-            // the game's own drop, as when a mini is put down by hand: it slides there on every screen and its saved place
-            // follows (CreatureManager.DropAtPosition alone only moved the saved place, so minis lagged and drifted)
-            foreach (var (mini, at) in riders)
+            int generation = _generation;
+            try
             {
-                if (mini == null) continue;
-                // the ship turned by angle × 15° about the vertical (AssetMath.DecodeAngleToQuaternion): so does the mini
-                if (angle != 0) mini.Rotator.Rotate(Vector3.up, angle * 15f, Space.World);
-                Vector3 to = (Vector3)place(at);
-                mini.Drop(to, to.y);
-            }
-            yield return new WaitForSeconds(0.5f);
+                // one ship, one landing: close the slab tool (a frame on, once its click has finished with the slab)
+                yield return null;
+                if (p.CopiedId != 0 && BoardToolManager.CurrentTool is SlabBuilderBoardTool tool) tool.Back();
 
-            Board board = BoardSessionManager.Board;
-            var landed = new List<PieceKey>();
-            var landedPieces = new List<LivePiece>();
+                // wait for the pieces to land rather than a fixed time: a move knows how many to expect; anything else
+                // waits until the count stops changing. Every check is cheap next to the paste itself.
+                Board board = BoardSessionManager.Board;
+                var landedPieces = new List<LivePiece>();
+                int expect = p.Ship != null ? p.Pieces.Count : -1, lastCount = -1;
+                for (float waited = 0; waited < LandingTimeout; waited += LandingPoll)
+                {
+                    yield return new WaitForSeconds(LandingPoll);
+                    if (generation != _generation) yield break; // the board changed under us: nothing of this belongs there
+                    landedPieces = Landed(board, landing, before);
+                    if (expect >= 0 ? landedPieces.Count >= expect : landedPieces.Count > 0 && landedPieces.Count == lastCount) break;
+                    lastCount = landedPieces.Count;
+                }
+
+                // the game's own drop, as when a mini is put down by hand: it slides there on every screen and its saved
+                // place follows (CreatureManager.DropAtPosition alone only moved the saved place, so minis lagged and drifted)
+                if (riders.Count > 0)
+                {
+                    yield return new WaitForSeconds(SlabMoverPlugin.MiniDelay);
+                    if (generation != _generation) yield break;
+                    foreach (var (mini, at) in riders)
+                    {
+                        if (mini == null) continue;
+                        // the ship turned by angle × 15° about the vertical (AssetMath.DecodeAngleToQuaternion): so does the mini
+                        if (angle != 0) mini.Rotator.Rotate(Vector3.up, angle * 15f, Space.World);
+                        Vector3 to = (Vector3)place(at);
+                        mini.Drop(to, to.y);
+                    }
+                }
+
+                var landed = new List<PieceKey>();
+                foreach (var piece in landedPieces) landed.Add(Pieces.KeyOf(in piece.Layout, in piece.Placeable));
+                if (p.SaveToLibrary && landedPieces.Count > 0) SaveDesign(p.NewName, landedPieces);
+                if (p.Ship != null)
+                {
+                    p.Ship.pieces = landed;
+                    SlabMoverPlugin.Say($"{p.Ship.name} moved: {landed.Count} pieces, {riders.Count} minis aboard.");
+                }
+                else
+                {
+                    ShipIndex.Current.ships.Add(new Ship { name = p.NewName, pieces = landed });
+                    SlabMoverPlugin.Say($"\"{p.NewName}\" indexed: {landed.Count} pieces.");
+                }
+                ShipIndex.Save();
+            }
+            finally
+            {
+                // whatever went wrong above, the next move must not find the plugin still "busy" for ever
+                Busy = false;
+            }
+        }
+
+        /// <summary>The pieces in the landing box that were not there before the paste (once each).</summary>
+        private static List<LivePiece> Landed(Board board, Bounds landing, HashSet<string> before)
+        {
+            var found = new List<LivePiece>();
             var seen = new HashSet<string>();
             foreach (var piece in Pieces.In(board, landing))
-                if (!before.Contains(piece.Key) && seen.Add(piece.Key))
-                {
-                    landed.Add(Pieces.KeyOf(in piece.Layout, in piece.Placeable));
-                    landedPieces.Add(piece);
-                }
-            if (p.SaveToLibrary && landedPieces.Count > 0) SaveDesign(p.NewName, landedPieces);
-            if (p.Move)
-            {
-                p.Ship.pieces = landed;
-                SlabMoverPlugin.Say($"{p.Ship.name} moved: {landed.Count} pieces, {riders.Count} minis aboard.");
-            }
-            else
-            {
-                ShipIndex.Current.ships.Add(new Ship { name = p.NewName, pieces = landed });
-                SlabMoverPlugin.Say($"\"{p.NewName}\" indexed: {landed.Count} pieces.");
-            }
-            ShipIndex.Save();
-            Busy = false;
+                if (!before.Contains(piece.Key) && seen.Add(piece.Key)) found.Add(piece);
+            return found;
         }
 
         // ---- minis ----
@@ -503,8 +538,11 @@ namespace SlabMover
         public static void Cancel()
         {
             EndPlacing();
+            _generation++;
             _pending = null;
             _indexNextPaste = null;
+            Busy = false;
+            if (_lastPacked.IsCreated) _lastPacked.Dispose();
         }
     }
 }

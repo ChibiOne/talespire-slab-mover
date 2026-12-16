@@ -4,7 +4,7 @@
   "summary": "Select, move, copy and delete named slabs (airships) as one thing, with the minis aboard. Needs the Slab Mover plugin.",
   "entryPoint": "/index.html",
   "descriptionFilePath": "/description.md",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "icons": {
     "64x64": "/icon-64.png"
   },
