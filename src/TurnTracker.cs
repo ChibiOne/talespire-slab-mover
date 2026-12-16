@@ -124,7 +124,7 @@ namespace SlabMover
             labelObject.transform.SetParent(_line.transform, false);
             _label = labelObject.AddComponent<TextMesh>();
             Font font = null;
-            foreach (string name in new[] { "LegacyRuntime.ttf", "Arial.ttf" })
+            foreach (string name in new[] { "Arial.ttf", "LegacyRuntime.ttf" }) // TaleSpire's Unity has Arial; asking for the other logs an error
             {
                 try { font = Resources.GetBuiltinResource<Font>(name); } catch { /* not in this Unity */ }
                 if (font != null) break;
