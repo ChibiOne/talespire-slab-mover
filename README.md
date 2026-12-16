@@ -57,6 +57,8 @@ in the r2modman profile. It builds against the game's own libraries (`TaleSpire_
 
 ## Status
 
+0.2.1: ship lists and the library are written with the plugin's own JSON. Unity's JsonUtility had saved every
+board's ship list as `{}`, so ships vanished from the panel. A board that is briefly loading no longer reloads its list.
 0.2.0: controls moved to a side-panel symbiote (the in-game window let clicks through to the board); a moved ship
 starts at its own height on the build plane; numpad nudges off by default; a library of ship designs for any board.
 0.1.0: first build. Tried in game: worked "pretty well".

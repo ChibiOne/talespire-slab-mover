@@ -97,7 +97,19 @@ namespace SlabMover
                 string body;
                 using (var reader = new StreamReader(req.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
                 Command cmd = null;
-                try { cmd = JsonUtility.FromJson<Command>(body); } catch { /* bad json */ }
+                try
+                {
+                    if (Json.Parse(body) is System.Collections.Generic.Dictionary<string, object> o)
+                        cmd = new Command
+                        {
+                            token = o.GetStr("token"), op = o.GetStr("op"), name = o.GetStr("name"), newName = o.GetStr("newName"),
+                            x = (float)o.GetNum("x"), y = (float)o.GetNum("y"), z = (float)o.GetNum("z"),
+                        };
+                }
+                catch (FormatException)
+                {
+                    // not JSON: refused below
+                }
                 if (cmd == null || cmd.token != _token) Send(ctx, origin, 403, "{\"error\":\"bad token\"}");
                 else Send(ctx, origin, 200, command(cmd));
                 return;
@@ -143,24 +155,5 @@ namespace SlabMover
     {
         public string token, op, name, newName;
         public float x, y, z;
-    }
-
-    [Serializable]
-    public class ShipRow
-    {
-        public string name;
-        public int pieces;
-    }
-
-    [Serializable]
-    public class PanelState
-    {
-        public string version;
-        public bool board, gm, busy, canUndo, boxReady;
-        public string selected, message, indexNext;
-        public int lit, missing;
-        public float nudge, rise;
-        public ShipRow[] ships;
-        public ShipRow[] library;
     }
 }

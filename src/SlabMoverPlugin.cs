@@ -26,7 +26,7 @@ namespace SlabMover
     {
         public const string Guid = "org.chibi.slabmover";
         public const string Name = "Slab Mover";
-        public const string Version = "0.2.0";
+        public const string Version = "0.2.1";
 
         internal static SlabMoverPlugin Instance;
         internal static ManualLogSource Log;
@@ -155,15 +155,14 @@ namespace SlabMover
 
         private void TrackBoard()
         {
-            string key = BoardSessionManager.Board != null && !BoardSessionManager.IsLoading
-                ? $"{CampaignSessionManager.Id}.{BoardSessionManager.CurrentBoardInfo.Id}"
-                : null;
+            // only a different board is a new board: loading flickers and a missing board keep what we have
+            if (BoardSessionManager.Board == null || BoardSessionManager.IsLoading) return;
+            string key = $"{CampaignSessionManager.Id}.{BoardSessionManager.CurrentBoardInfo.Id}";
             if (key == _boardKey) return;
             Select(null);
             Mover.Cancel();
             _boardKey = key;
-            if (key == null) ShipIndex.Unload();
-            else ShipIndex.Load(CampaignSessionManager.Id.ToString(), BoardSessionManager.CurrentBoardInfo.Id.ToString());
+            ShipIndex.Load(CampaignSessionManager.Id.ToString(), BoardSessionManager.CurrentBoardInfo.Id.ToString());
         }
 
         private void Select(string name)
@@ -201,25 +200,24 @@ namespace SlabMover
         private string StateJson()
         {
             Board board = BoardSessionManager.Board;
-            var state = new PanelState
-            {
-                version = Version,
-                board = board != null && _boardKey != null,
-                gm = LocalClient.IsInGmMode,
-                busy = Mover.Busy || Mover.Placing,
-                canUndo = Mover.LastShip != null && !Mover.LastTurned,
-                boxReady = TilesSelectionBoardTool.TryGetWipSelection(out _),
-                selected = Selected?.name,
-                message = Time.unscaledTime < _messageUntil ? _message : "",
-                indexNext = Mover.IndexNextPasteName,
-                lit = _lit.Count,
-                missing = _missing,
-                nudge = _nudgeStep.Value,
-                rise = _nudgeRise.Value,
-                ships = ShipIndex.Current.ships.Select(s => new ShipRow { name = s.name, pieces = s.pieces.Count }).ToArray(),
-                library = Library.All.Select(s => new ShipRow { name = s.name, pieces = s.pieces }).ToArray(),
-            };
-            return JsonUtility.ToJson(state);
+            string Rows(IEnumerable<(string name, int pieces)> rows) =>
+                Json.Arr(rows.Select(r => Json.Obj(("name", Json.Str(r.name)), ("pieces", Json.Num(r.pieces)))));
+            return Json.Obj(
+                ("version", Json.Str(Version)),
+                ("board", Json.Bool(board != null && _boardKey != null)),
+                ("gm", Json.Bool(LocalClient.IsInGmMode)),
+                ("busy", Json.Bool(Mover.Busy || Mover.Placing)),
+                ("canUndo", Json.Bool(Mover.LastShip != null && !Mover.LastTurned)),
+                ("boxReady", Json.Bool(TilesSelectionBoardTool.TryGetWipSelection(out _))),
+                ("selected", Json.Str(Selected?.name)),
+                ("message", Json.Str(Time.unscaledTime < _messageUntil ? _message : "")),
+                ("indexNext", Json.Str(Mover.IndexNextPasteName)),
+                ("lit", Json.Num(_lit.Count)),
+                ("missing", Json.Num(_missing)),
+                ("nudge", Json.Num(_nudgeStep.Value)),
+                ("rise", Json.Num(_nudgeRise.Value)),
+                ("ships", Rows(ShipIndex.Current.ships.Select(s => (s.name, s.pieces.Count)))),
+                ("library", Rows(Library.All.Select(s => (s.name, s.pieces)))));
         }
 
         private string Run(Command cmd)
@@ -235,14 +233,7 @@ namespace SlabMover
                 answer = $"That failed: {e.Message}";
             }
             if (!string.IsNullOrEmpty(answer)) Say(answer);
-            return JsonUtility.ToJson(new Answer { ok = true, message = answer ?? "" });
-        }
-
-        [Serializable]
-        private class Answer
-        {
-            public bool ok;
-            public string message;
+            return Json.Obj(("ok", "true"), ("message", Json.Str(answer ?? "")));
         }
 
         private string Do(Command cmd)

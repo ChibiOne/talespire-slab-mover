@@ -49,7 +49,7 @@ namespace SlabMover
             Current = new BoardIndex();
             try
             {
-                if (File.Exists(_file)) Current = JsonUtility.FromJson<BoardIndex>(File.ReadAllText(_file)) ?? new BoardIndex();
+                if (File.Exists(_file)) Current = Read(File.ReadAllText(_file));
             }
             catch (Exception e)
             {
@@ -70,7 +70,7 @@ namespace SlabMover
             {
                 Directory.CreateDirectory(Folder);
                 string tmp = _file + ".tmp";
-                File.WriteAllText(tmp, JsonUtility.ToJson(Current, true));
+                File.WriteAllText(tmp, Write(Current));
                 if (File.Exists(_file)) File.Delete(_file);
                 File.Move(tmp, _file);
             }
@@ -81,6 +81,35 @@ namespace SlabMover
         }
 
         public static Ship Find(string name) => Current.ships.Find(s => s.name == name);
+
+        // the file: {"ships": [{"name": "...", "pieces": [["asset", x, y, z, r], ...]}, ...]}, a piece a line
+        private static string Write(BoardIndex index)
+        {
+            var ships = new List<string>();
+            foreach (var ship in index.ships)
+            {
+                var pieces = new List<string>();
+                foreach (var k in ship.pieces) pieces.Add($"[{Json.Str(k.a)},{k.x},{k.y},{k.z},{k.r}]");
+                ships.Add("{\"name\":" + Json.Str(ship.name) + ",\"pieces\":" + Json.Arr(pieces, ",\n  ") + "}");
+            }
+            return "{\"ships\":" + Json.Arr(ships, ",\n") + "}\n";
+        }
+
+        private static BoardIndex Read(string text)
+        {
+            var index = new BoardIndex();
+            if (!(Json.Parse(text) is Dictionary<string, object> root)) return index;
+            foreach (var o in root.GetArr("ships"))
+            {
+                if (!(o is Dictionary<string, object> s) || s.GetStr("name") == null) continue;
+                var ship = new Ship { name = s.GetStr("name") };
+                foreach (var p in s.GetArr("pieces"))
+                    if (p is List<object> v && v.Count == 5 && v[0] is string a)
+                        ship.pieces.Add(new PieceKey { a = a, x = (int)(double)v[1], y = (int)(double)v[2], z = (int)(double)v[3], r = (int)(double)v[4] });
+                index.ships.Add(ship);
+            }
+            return index;
+        }
 
         /// <summary>A free name: the one asked for, or it with " 2", " 3"... after it.</summary>
         public static string FreeName(string wanted)
@@ -122,8 +151,9 @@ namespace SlabMover
                 {
                     try
                     {
-                        var s = JsonUtility.FromJson<SavedSlab>(File.ReadAllText(file));
-                        if (s != null && !string.IsNullOrEmpty(s.code)) _cache.Add(s);
+                        var o = Json.Parse(File.ReadAllText(file)) as Dictionary<string, object>;
+                        var s = new SavedSlab { name = o.GetStr("name"), pieces = (int)o.GetNum("pieces"), saved = o.GetStr("saved"), code = o.GetStr("code") };
+                        if (!string.IsNullOrEmpty(s.name) && !string.IsNullOrEmpty(s.code)) _cache.Add(s);
                     }
                     catch (Exception e)
                     {
@@ -151,7 +181,8 @@ namespace SlabMover
             try
             {
                 Directory.CreateDirectory(Folder);
-                File.WriteAllText(FileOf(name), JsonUtility.ToJson(entry, true));
+                File.WriteAllText(FileOf(name), Json.Obj(("name", Json.Str(entry.name)), ("pieces", Json.Num(entry.pieces)),
+                    ("saved", Json.Str(entry.saved)), ("code", Json.Str(entry.code))) + "\n");
             }
             catch (Exception e)
             {
