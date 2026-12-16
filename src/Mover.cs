@@ -55,7 +55,6 @@ namespace SlabMover
         public static float3 LastShift;
         public static bool LastTurned;
 
-        private static readonly FieldInfo CreatureDataField = typeof(CreatureBoardAsset).GetField("_mostRecentCreatureData", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly FieldInfo SlabToolInstance = typeof(SlabBuilderBoardTool).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
         private static readonly FieldInfo SlabToolSlab = typeof(SlabBuilderBoardTool).GetField("_slab", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly FieldInfo PlaneEnabled = typeof(BuildPlane).GetField("_isEnabled", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -392,7 +391,7 @@ namespace SlabMover
             var before = new HashSet<string>();
             foreach (var piece in Pieces.In(board, landing)) before.Add(piece.Key);
 
-            var riders = new List<(CreatureGuid id, float3 at, float3 euler)>();
+            var riders = new List<(CreatureBoardAsset mini, float3 at)>();
             if (p.Move)
             {
                 riders = Riders(p.Pieces);
@@ -408,17 +407,22 @@ namespace SlabMover
         }
 
         private static IEnumerator AfterPaste(Pending p, Func<float3, float3> place, byte angle, Bounds landing, HashSet<string> before,
-            List<(CreatureGuid id, float3 at, float3 euler)> riders)
+            List<(CreatureBoardAsset mini, float3 at)> riders)
         {
             // one ship, one landing: close the slab tool (a frame on, once its click has finished with the slab)
             yield return null;
             if (p.CopiedId != 0 && BoardToolManager.CurrentTool is SlabBuilderBoardTool tool) tool.Back();
             // the new pieces must be there before the minis are dropped onto them
             yield return new WaitForSeconds(SlabMoverPlugin.MiniDelay);
-            foreach (var (id, at, euler) in riders)
+            // the game's own drop, as when a mini is put down by hand: it slides there on every screen and its saved place
+            // follows (CreatureManager.DropAtPosition alone only moved the saved place, so minis lagged and drifted)
+            foreach (var (mini, at) in riders)
             {
-                float3 e = euler + new float3(0f, angle * 15f, 0f);
-                CreatureManager.DropAtPosition(id, place(at), quaternion.EulerZXY(math.radians(e)) /* Unity's own order */);
+                if (mini == null) continue;
+                // the ship turned by angle × 15° about the vertical (AssetMath.DecodeAngleToQuaternion): so does the mini
+                if (angle != 0) mini.Rotator.Rotate(Vector3.up, angle * 15f, Space.World);
+                Vector3 to = (Vector3)place(at);
+                mini.Drop(to, to.y);
             }
             yield return new WaitForSeconds(0.5f);
 
@@ -449,8 +453,8 @@ namespace SlabMover
 
         // ---- minis ----
 
-        /// <summary>Minis standing on the pieces (or flying a little above them): id, where its feet are, its turn.</summary>
-        private static List<(CreatureGuid, float3, float3)> Riders(List<LivePiece> pieces)
+        /// <summary>Minis standing on the pieces (or flying a little above them), with where their feet are.</summary>
+        private static List<(CreatureBoardAsset, float3)> Riders(List<LivePiece> pieces)
         {
             var tops = new Dictionary<(int, int), List<float>>();
             foreach (var p in pieces)
@@ -463,7 +467,7 @@ namespace SlabMover
                     list.Add(b.max.y);
                 }
             }
-            var riders = new List<(CreatureGuid, float3, float3)>();
+            var riders = new List<(CreatureBoardAsset, float3)>();
             // walked with its enumerator: BList's indexer wants System.Index, which the game's mscorlib lacks
             foreach (CreatureBoardAsset c in CreaturePresenter.GetTempReadOnlyViewOfAllCreatureAssets())
             {
@@ -474,25 +478,11 @@ namespace SlabMover
                 foreach (float top in under)
                     if (at.y >= top - StandBelow && at.y <= top + above)
                     {
-                        riders.Add((c.CreatureId, at, TurnOf(c)));
+                        riders.Add((c, at));
                         break;
                     }
             }
             return riders;
-        }
-
-        private static float3 TurnOf(CreatureBoardAsset c)
-        {
-            try
-            {
-                object data = CreatureDataField?.GetValue(c);
-                if (data is CreatureDataV4 d) return d.Rotation.ToEulerDegrees();
-            }
-            catch (Exception e)
-            {
-                SlabMoverPlugin.Log.LogWarning($"Could not read a mini's turn: {e.Message}");
-            }
-            return ((Quaternion)c.transform.rotation).eulerAngles;
         }
 
         // ---- highlight ----

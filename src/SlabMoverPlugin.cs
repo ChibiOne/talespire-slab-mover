@@ -27,7 +27,7 @@ namespace SlabMover
     {
         public const string Guid = "org.chibi.slabmover";
         public const string Name = "Slab Mover";
-        public const string Version = "0.3.0";
+        public const string Version = "0.3.1";
 
         internal static SlabMoverPlugin Instance;
         internal static ManualLogSource Log;

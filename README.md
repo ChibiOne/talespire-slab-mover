@@ -64,6 +64,7 @@ in the r2modman profile. It builds against the game's own libraries (`TaleSpire_
 
 ## Status
 
+0.3.1: minis aboard are put down with the game's own drop, so they move on every screen and keep their places.
 0.3.0: steering with WASD (camera keys off meanwhile); per-ship speed and a turn line measured from the ship's centre.
 0.2.1: ship lists and the library are written with the plugin's own JSON. Unity's JsonUtility had saved every
 board's ship list as `{}`, so ships vanished from the panel. A board that is briefly loading no longer reloads its list.
