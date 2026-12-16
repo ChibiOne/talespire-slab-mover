@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>SlabMover</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- build against the game's own runtime (Unity's mscorlib/netstandard), which has types .NET Framework 4.7.2 lacks -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <FrameworkPathOverride>$(Managed)</FrameworkPathOverride>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <!-- where TaleSpire and the r2modman profile live; override with -p:TaleSpire=... -p:Profile=... -->
+    <TaleSpire Condition="'$(TaleSpire)' == ''">$(HOME)/.local/share/Steam/steamapps/common/TaleSpire</TaleSpire>
+    <Profile Condition="'$(Profile)' == ''">$(HOME)/.config/r2modmanPlus-local/TaleSpire/profiles/Default</Profile>
+    <Managed>$(TaleSpire)/TaleSpire_Data/Managed</Managed>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="mscorlib"><HintPath>$(Managed)/mscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="netstandard"><HintPath>$(Managed)/netstandard.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System"><HintPath>$(Managed)/System.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Core"><HintPath>$(Managed)/System.Core.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx"><HintPath>$(Profile)/BepInEx/core/BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(Profile)/BepInEx/core/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(Managed)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)/UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(Managed)/UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Collections"><HintPath>$(Managed)/Unity.Collections.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Mathematics"><HintPath>$(Managed)/Unity.Mathematics.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.DataModel.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.DataModel.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.CommonTypes"><HintPath>$(Managed)/Bouncyrock.TaleSpire.CommonTypes.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.AssetManagement"><HintPath>$(Managed)/Bouncyrock.TaleSpire.AssetManagement.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.BouncePackage.TaleSpire.Runtime"><HintPath>$(Managed)/Bouncyrock.BouncePackage.TaleSpire.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.BounceTools.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.BounceTools.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.Homeless.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.Homeless.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.TaleSpire.3rdParty.Runtime"><HintPath>$(Managed)/Bouncyrock.TaleSpire.3rdParty.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BounceCore"><HintPath>$(Managed)/BounceCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Bouncyrock.BouncePackage.Runtime"><HintPath>$(Managed)/Bouncyrock.BouncePackage.Runtime.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
