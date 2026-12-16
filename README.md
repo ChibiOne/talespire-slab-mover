@@ -10,28 +10,35 @@ old pieces. Players need nothing installed.
 
 ## Use (GM, in GM mode)
 
-Ctrl+Shift+M opens the window.
+The controls are in the **Slab Mover** symbiote (side panel). The plugin does the work; the panel talks to it on
+127.0.0.1 (port 47914, with a token the plugin writes into the symbiote's `connection.js` at startup).
 
-- **New ship**: type a name, then either draw a box around the ship with the game's selection tool and click
+- **New ship**: type a name, then either draw a box round the ship with the game's selection tool and click
   *From the box selection*, or click *Name the next paste* and paste the ship's slab.
+- **Library**: every ship you name is also saved, as its design, to a library shared by all boards and campaigns
+  (`BepInEx/config/SlabMover/library/<name>.json`, whose `code` is an ordinary slab code). Click a library entry
+  to place it on the current board; it arrives named and indexed. *Save to library* updates a ship's design from
+  its pieces as they are now (Add box / Remove box do that too). Renaming a ship renames its design.
 - **Select**: click the ship's name. Its pieces light up.
-- **Move**: Ctrl+X, or *Move*. The ship rides on the cursor like a pasted slab (turn it as you would a slab).
-  Click to drop it. Minis standing on its pieces, or flying up to 4 tiles above them, are carried along.
-- **Copy**: Ctrl+C, or *Copy*. Places a copy as a new ship, without minis.
-- **Delete**: the Delete key, or *Delete*.
-- **Nudge**: the numpad moves the selected ship. 8/2/4/6 go north/south/west/east, 9/3 go up/down. The window's
-  N/S/W/E/Up/Down buttons do the same.
+- **Move** (or Ctrl+X): the ship rides the cursor at its own height. The game's build plane is set to the ship's
+  keel for the move, so raising or lowering the build plane lifts or lowers it, and your build plane is put back
+  afterwards. Click to drop it. Minis standing on its pieces, or flying up to 4 tiles above them, are carried along.
+- **Copy** (or Ctrl+C): places a copy as a new ship, without minis.
+- **Delete** (click twice, or the Delete key).
+- **Nudge**: the arrow pad moves the selected ship a tile; Up and Down move it half a tile. Hold a button to keep
+  going. Numpad nudges exist but are off by default (`NumpadNudges`), because TaleSpire's camera uses those keys.
 - **Undo move**: takes the last straight move back. Ctrl+Z stays the game's own undo.
-- **Add box / Remove box**: adds or removes the pieces in the game's box selection, for pieces added to or taken
-  off the ship by hand.
-- Escape lets go of the selection.
+- **Add box / Remove box**: adds or removes the pieces in the game's box selection.
+- **Let go** (or Escape) ends the selection.
 
-The index is kept per board in `BepInEx/config/SlabMover/<campaign>.<board>.json`. A piece is known by asset,
+The ships on a board are kept in `BepInEx/config/SlabMover/<campaign>.<board>.json`. A piece is known by asset,
 position and rotation, because TaleSpire gives placed pieces no lasting id. After each move the ship is re-indexed
 from what landed.
 
-Config (`BepInEx/config/org.chibi.slabmover.cfg`): the window key, `MiniDelaySeconds` (how long after landing the
-minis are dropped, 0.75), `NudgeTiles` (1), and `NudgeRiseTiles` (0.5).
+Config (`BepInEx/config/org.chibi.slabmover.cfg`): `MiniDelaySeconds` (0.75), `NudgeTiles` (1), `NudgeRiseTiles`
+(0.5), `NumpadNudges` (off), `Port` (47914), and `Token`.
+
+Install the symbiote by putting (or linking) `symbiote/SlabMover` in TaleSpire's `Symbiotes` folder.
 
 ## Limits
 
@@ -50,4 +57,6 @@ in the r2modman profile. It builds against the game's own libraries (`TaleSpire_
 
 ## Status
 
-0.1.0: first build, not yet tried in game.
+0.2.0: controls moved to a side-panel symbiote (the in-game window let clicks through to the board); a moved ship
+starts at its own height on the build plane; numpad nudges off by default; a library of ship designs for any board.
+0.1.0: first build. Tried in game: worked "pretty well".

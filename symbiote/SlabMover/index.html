@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Slab Mover</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- written by the Slab Mover plugin at startup: where it listens and its token -->
+  <script src="connection.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Slab Mover</h1>
+    <span id="status" class="status">connecting…</span>
+  </header>
+
+  <p id="message" class="message" hidden></p>
+
+  <section id="needs" class="note" hidden></section>
+
+  <main id="main" hidden>
+    <section>
+      <h2>Ships on this board</h2>
+      <ul id="ships" class="list"></ul>
+      <p id="no-ships" class="hint">None yet. Name one below, or place one from the library.</p>
+    </section>
+
+    <section id="selected" class="card" hidden>
+      <div class="card-head">
+        <h2 id="sel-name"></h2>
+        <span id="sel-count" class="hint"></span>
+      </div>
+      <div class="row">
+        <button data-op="move" class="primary" title="The ship rides the cursor at its own height; raise or lower the build plane to lift it. Click to drop. (Ctrl+X)">Move</button>
+        <button data-op="copy" title="Place a copy, as a new ship (Ctrl+C)">Copy</button>
+        <button id="delete" class="danger" title="Delete exactly this ship's pieces">Delete</button>
+      </div>
+      <div class="pad" aria-label="Nudge">
+        <button data-nudge="0,0,1" class="n" title="North">▲</button>
+        <button data-nudge="-1,0,0" class="w" title="West">◀</button>
+        <button data-nudge="1,0,0" class="e" title="East">▶</button>
+        <button data-nudge="0,0,-1" class="s" title="South">▼</button>
+        <button data-nudge="0,1,0" class="up" title="Up">Up</button>
+        <button data-nudge="0,-1,0" class="down" title="Down">Down</button>
+      </div>
+      <p class="hint" id="nudge-hint"></p>
+      <div class="row">
+        <button data-op="undo" id="undo" title="Take the last straight move back">Undo move</button>
+        <button data-op="save" title="Save this ship's current pieces as its design in the library">Save to library</button>
+      </div>
+      <div class="row">
+        <button data-op="addBox" title="Add the pieces in the game's box selection to this ship">Add box</button>
+        <button data-op="removeBox" title="Take the pieces in the game's box selection out of this ship">Remove box</button>
+        <button data-op="deselect">Let go</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>New ship</h2>
+      <input id="new-name" type="text" value="Cloudstrider" maxlength="60" spellcheck="false">
+      <div class="row">
+        <button id="from-box" title="Draw a box round the ship with the game's selection tool first">From the box selection</button>
+        <button id="name-paste" title="The next slab you paste becomes this ship">Name the next paste</button>
+      </div>
+      <p class="hint">A new ship is also saved to the library, for any board.</p>
+    </section>
+
+    <section>
+      <h2>Library</h2>
+      <ul id="library" class="list"></ul>
+      <p id="no-library" class="hint">Ships you name are saved here, to place on any board.</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

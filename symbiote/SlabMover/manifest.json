@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "name": "Slab Mover",
+  "summary": "Select, move, copy and delete named slabs (airships) as one thing, with the minis aboard. Needs the Slab Mover plugin.",
+  "entryPoint": "/index.html",
+  "descriptionFilePath": "/description.md",
+  "version": "0.2.0",
+  "icons": {
+    "64x64": "/icon-64.png"
+  },
+  "license": "MIT",
+  "about": {
+    "authors": ["Chibi"]
+  },
+  "api": {
+    "version": "0.1",
+    "initTimeout": 10,
+    "subscriptions": {}
+  },
+  "environment": {
+    "webViewBackgroundColor": "#15161a",
+    "capabilities": []
+  }
+}

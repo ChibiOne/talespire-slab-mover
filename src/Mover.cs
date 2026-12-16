@@ -37,6 +37,7 @@ namespace SlabMover
             public Ship Ship;          // the ship moved, or null when pasting something new to index
             public string NewName;     // copy / index-next-paste: the name for what lands
             public bool Move;
+            public bool SaveToLibrary; // a newly named paste: its design goes in the library too
             public List<LivePiece> Pieces = new List<LivePiece>();
             public float3 Base;
             public int CopiedId;
@@ -55,6 +56,15 @@ namespace SlabMover
         public static bool LastTurned;
 
         private static readonly FieldInfo CreatureDataField = typeof(CreatureBoardAsset).GetField("_mostRecentCreatureData", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo SlabToolInstance = typeof(SlabBuilderBoardTool).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
+        private static readonly FieldInfo SlabToolSlab = typeof(SlabBuilderBoardTool).GetField("_slab", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo PlaneEnabled = typeof(BuildPlane).GetField("_isEnabled", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo PlaneHeight = typeof(BuildPlane).GetField("_actualHeight", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        // while a ship rides the cursor: the game's build plane is put at its base, and the GM's own plane put back after
+        public static bool Placing { get; private set; }
+        private static bool _planeWasOn;
+        private static float _planeWasAt;
 
         // ---- starting things ----
 
@@ -65,7 +75,49 @@ namespace SlabMover
             if (!Prepare(board, ship, move, out var pending, out var copied)) return;
             _pending = pending;
             SlabBuilderBoardTool.SpawnSlab(Slab.Spawn(copied));
+            // the slab tool lays the ghost on whatever the mouse ray hits (the ground, far below a flying ship) unless
+            // the build plane is on and nearer; so the plane goes to the ship's keel, and HoldGhost keeps the ghost on it.
+            // Raising or lowering the build plane with the game's own keys then lifts or lowers the ship.
+            BuildPlane plane = BoardToolManager.BuildPlane;
+            if (!Placing && plane != null)
+            {
+                _planeWasOn = PlaneEnabled != null && (bool)PlaneEnabled.GetValue(plane);
+                _planeWasAt = PlaneHeight != null ? (float)PlaneHeight.GetValue(plane) : 0f;
+            }
+            if (plane != null)
+            {
+                plane.EnableBuildPlane(true);
+                plane.SetHeight(Pieces.BoxOf(pending.Pieces).min.y);
+            }
+            Placing = true;
             SlabMoverPlugin.Say(move ? $"Click where {ship.name} goes (it moves with everyone aboard)." : $"Click where the copy of {ship.name} goes.");
+        }
+
+        /// <summary>Each frame while placing: the ghost stays on the build plane; when the slab tool is gone, the plane goes back.</summary>
+        public static void HoldGhost()
+        {
+            if (!Placing) return;
+            if (!(BoardToolManager.CurrentTool is SlabBuilderBoardTool))
+            {
+                EndPlacing();
+                return;
+            }
+            if (CameraController.IsPanning || CameraController.IsRotating) return;
+            var tool = SlabToolInstance?.GetValue(null);
+            if (tool != null && SlabToolSlab?.GetValue(tool) is Slab slab && slab != null)
+                slab.Transform.position = MouseManager.CalculateBuildHeightPosition();
+        }
+
+        private static void EndPlacing()
+        {
+            if (!Placing) return;
+            Placing = false;
+            BuildPlane plane = BoardToolManager.BuildPlane;
+            if (plane == null) return;
+            plane.SetHeight(_planeWasAt);
+            plane.EnableBuildPlane(_planeWasOn);
+            // a ship placed or let go: nothing more should land from this clipboard by accident
+            if (_pending != null && !Busy) _pending = null;
         }
 
         /// <summary>Moves the ship by whole steps without the slab tool: a nudge.</summary>
@@ -159,7 +211,13 @@ namespace SlabMover
         private static bool TryBuildCopied(Board board, List<LivePiece> pieces, out Copied copied, out float3 basePos, out string error)
         {
             copied = null;
-            error = null;
+            byte[] packed = Pack(pieces, out basePos);
+            return Push(board, packed, pieces.Count, out copied, out error);
+        }
+
+        /// <summary>The pieces as a compressed slab (what a slab code is, before base64), placed relative to basePos.</summary>
+        public static byte[] Pack(List<LivePiece> pieces, out float3 basePos)
+        {
             basePos = new float3(float.MaxValue);
             var groups = new Dictionary<string, List<LivePiece>>();
             foreach (var p in pieces)
@@ -170,6 +228,7 @@ namespace SlabMover
                 list.Add(p);
             }
             var raw = new NativeList<byte>(64 + groups.Count * 20 + pieces.Count * 8, Allocator.Temp);
+            var packed = new NativeList<byte>(1024, Allocator.Temp);
             try
             {
                 Copied.SerializeAndAppendHeader(raw);
@@ -186,26 +245,82 @@ namespace SlabMover
                     NativeHelpers.SerializeUnmanagedAndAppend(raw, PlaceableCopyDataV2.Create(in wip, basePos));
                 }
                 NativeHelpers.SerializeUnmanagedAndAppend(raw, (ushort)0);
-
-                if (_lastPacked.IsCreated) _lastPacked.Dispose();
-                _lastPacked = new NativeList<byte>(raw.Length, Allocator.Persistent);
-                SlabData.CompressSlabDataInto(raw.AsArray(), _lastPacked, SlabData.SlabCompressApproach.GZip);
-                switch (board.PushDataToTsClipboard(_lastPacked.AsArray(), out copied))
-                {
-                    case PushToTsClipboardResult.Success:
-                        return true;
-                    case PushToTsClipboardResult.TooLarge:
-                        error = $"Too big for one slab ({pieces.Count} pieces, {_lastPacked.Length / 1024} KB; TaleSpire takes 30 KB).";
-                        return false;
-                    default:
-                        error = "TaleSpire would not take the ship's slab.";
-                        return false;
-                }
+                SlabData.CompressSlabDataInto(raw.AsArray(), packed, SlabData.SlabCompressApproach.GZip);
+                return packed.AsArray().ToArray();
             }
             finally
             {
                 raw.Dispose();
+                packed.Dispose();
             }
+        }
+
+        /// <summary>A compressed slab onto the game's clipboard, as pasting its code would put it there.</summary>
+        private static bool Push(Board board, byte[] packed, int pieces, out Copied copied, out string error)
+        {
+            copied = null;
+            error = null;
+            if (_lastPacked.IsCreated) _lastPacked.Dispose();
+            _lastPacked = new NativeList<byte>(packed.Length, Allocator.Persistent);
+            foreach (byte b in packed) _lastPacked.Add(b);
+            switch (board.PushDataToTsClipboard(_lastPacked.AsArray(), out copied))
+            {
+                case PushToTsClipboardResult.Success:
+                    return true;
+                case PushToTsClipboardResult.TooLarge:
+                    error = $"Too big for one slab ({pieces} pieces, {packed.Length / 1024} KB; TaleSpire takes 30 KB).";
+                    return false;
+                default:
+                    error = "TaleSpire would not take the slab.";
+                    return false;
+            }
+        }
+
+        /// <summary>A ship from the library onto the cursor; where it lands becomes a ship of that name on this board.</summary>
+        public static void BeginPlaceSaved(SavedSlab saved)
+        {
+            Board board = BoardSessionManager.Board;
+            if (board == null || !LocalClient.IsInGmMode)
+            {
+                SlabMoverPlugin.Say("Only the GM, in GM mode, can place slabs.");
+                return;
+            }
+            if (Busy)
+            {
+                SlabMoverPlugin.Say("Still finishing the last move.");
+                return;
+            }
+            byte[] packed;
+            try
+            {
+                packed = Convert.FromBase64String(saved.code);
+            }
+            catch (FormatException)
+            {
+                SlabMoverPlugin.Say($"The library copy of {saved.name} is damaged.");
+                return;
+            }
+            if (!Push(board, packed, saved.pieces, out var copied, out string error))
+            {
+                SlabMoverPlugin.Say(error);
+                return;
+            }
+            // slab space: Base zero, as for any pasted code
+            _pending = new Pending { NewName = ShipIndex.FreeName(saved.name), Base = float3.zero, CopiedId = copied.Id };
+            SlabBuilderBoardTool.SpawnSlab(Slab.Spawn(copied));
+            SlabMoverPlugin.Say($"Click where {saved.name} goes.");
+        }
+
+        /// <summary>Puts a ship's design in the library (every board, every campaign).</summary>
+        public static void SaveDesign(string name, List<LivePiece> pieces)
+        {
+            byte[] packed = Pack(pieces, out _);
+            if (packed.Length > 30 * 1024)
+            {
+                SlabMoverPlugin.Say($"{name} is too big for one slab ({packed.Length / 1024} KB); not saved to the library.");
+                return;
+            }
+            Library.Save(name, packed, pieces.Count);
         }
 
         // ---- deleting ----
@@ -256,7 +371,7 @@ namespace SlabMover
             }
             else if (_indexNextPaste != null)
             {
-                p = new Pending { NewName = _indexNextPaste, Base = float3.zero };
+                p = new Pending { NewName = _indexNextPaste, Base = float3.zero, SaveToLibrary = true };
                 _indexNextPaste = null;
             }
             else return;
@@ -295,6 +410,9 @@ namespace SlabMover
         private static IEnumerator AfterPaste(Pending p, Func<float3, float3> place, byte angle, Bounds landing, HashSet<string> before,
             List<(CreatureGuid id, float3 at, float3 euler)> riders)
         {
+            // one ship, one landing: close the slab tool (a frame on, once its click has finished with the slab)
+            yield return null;
+            if (p.CopiedId != 0 && BoardToolManager.CurrentTool is SlabBuilderBoardTool tool) tool.Back();
             // the new pieces must be there before the minis are dropped onto them
             yield return new WaitForSeconds(SlabMoverPlugin.MiniDelay);
             foreach (var (id, at, euler) in riders)
@@ -306,10 +424,15 @@ namespace SlabMover
 
             Board board = BoardSessionManager.Board;
             var landed = new List<PieceKey>();
+            var landedPieces = new List<LivePiece>();
             var seen = new HashSet<string>();
             foreach (var piece in Pieces.In(board, landing))
                 if (!before.Contains(piece.Key) && seen.Add(piece.Key))
+                {
                     landed.Add(Pieces.KeyOf(in piece.Layout, in piece.Placeable));
+                    landedPieces.Add(piece);
+                }
+            if (p.SaveToLibrary && landedPieces.Count > 0) SaveDesign(p.NewName, landedPieces);
             if (p.Move)
             {
                 p.Ship.pieces = landed;
@@ -389,6 +512,7 @@ namespace SlabMover
 
         public static void Cancel()
         {
+            EndPlacing();
             _pending = null;
             _indexNextPaste = null;
         }

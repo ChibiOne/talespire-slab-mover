@@ -92,3 +92,88 @@ namespace SlabMover
         }
     }
 }
+
+namespace SlabMover
+{
+    /// <summary>A ship's design, kept for every board: its slab (a slab code: base64 of the compressed slab).</summary>
+    [Serializable]
+    public class SavedSlab
+    {
+        public string name;
+        public int pieces;
+        public string saved;   // when, as ISO 8601
+        public string code;
+    }
+
+    /// <summary>The library: ship designs saved once defined, to place on any board of any campaign.</summary>
+    public static class Library
+    {
+        private static string Folder => Path.Combine(Paths.ConfigPath, "SlabMover", "library");
+        private static List<SavedSlab> _cache;
+
+        public static List<SavedSlab> All
+        {
+            get
+            {
+                if (_cache != null) return _cache;
+                _cache = new List<SavedSlab>();
+                if (!Directory.Exists(Folder)) return _cache;
+                foreach (string file in Directory.GetFiles(Folder, "*.json"))
+                {
+                    try
+                    {
+                        var s = JsonUtility.FromJson<SavedSlab>(File.ReadAllText(file));
+                        if (s != null && !string.IsNullOrEmpty(s.code)) _cache.Add(s);
+                    }
+                    catch (Exception e)
+                    {
+                        SlabMoverPlugin.Log.LogWarning($"Skipping {file}: {e.Message}");
+                    }
+                }
+                _cache.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+                return _cache;
+            }
+        }
+
+        public static SavedSlab Find(string name) => All.Find(s => s.name == name);
+
+        private static string FileOf(string name)
+        {
+            var safe = new System.Text.StringBuilder();
+            foreach (char c in name) safe.Append(Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0 ? '_' : c);
+            return Path.Combine(Folder, safe + ".json");
+        }
+
+        /// <summary>Saves (or replaces) a design under its name.</summary>
+        public static void Save(string name, byte[] packed, int pieces)
+        {
+            var entry = new SavedSlab { name = name, pieces = pieces, saved = DateTime.Now.ToString("s"), code = Convert.ToBase64String(packed) };
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(FileOf(name), JsonUtility.ToJson(entry, true));
+            }
+            catch (Exception e)
+            {
+                SlabMoverPlugin.Log.LogError($"Could not save {name} to the library: {e.Message}");
+                return;
+            }
+            All.RemoveAll(s => s.name == name);
+            All.Add(entry);
+            All.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static void Remove(string name)
+        {
+            try
+            {
+                if (File.Exists(FileOf(name))) File.Delete(FileOf(name));
+            }
+            catch (Exception e)
+            {
+                SlabMoverPlugin.Log.LogError($"Could not remove {name} from the library: {e.Message}");
+            }
+            All.RemoveAll(s => s.name == name);
+        }
+    }
+}
