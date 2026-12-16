@@ -138,7 +138,8 @@ namespace SlabMover
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             if (ctrl && Input.GetKeyDown(KeyCode.X)) Mover.BeginPlace(Selected, move: true);
             else if (ctrl && Input.GetKeyDown(KeyCode.C)) Mover.BeginPlace(Selected, move: false);
-            else if (Input.GetKeyDown(KeyCode.Delete)) DeleteSelected();
+            // plain Delete only: Ctrl+Shift+Delete belongs to Board Prune
+            else if (!ctrl && !Input.GetKey(KeyCode.LeftShift) && !Input.GetKey(KeyCode.RightShift) && Input.GetKeyDown(KeyCode.Delete)) DeleteSelected();
             else if (Input.GetKeyDown(KeyCode.Escape) && !Mover.Placing) Select(null);
 
             if (!_nudgeKeys.Value) return;
