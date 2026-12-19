@@ -9,6 +9,10 @@
 - Moving a ship onto or into other pieces no longer reloads the board and leaves the ship half listed. Its old place
   is cleared in a few box deletes round whatever it overlaps (not a thousand one-piece deletes), the paste waits for
   them to land, and a board that reloads mid-move leaves the ship's list as it was.
+- A ship can't be put where it would sink into other pieces: while its ghost would overlap anything, the ghost and the
+  pieces it would hit are outlined in red and the click is refused, so you can pick another spot. Nudges and steering
+  into other pieces are refused too. Library designs now keep their pieces' boxes for this; an older design gets them
+  the first time it is placed.
 
 ## 0.3.2
 

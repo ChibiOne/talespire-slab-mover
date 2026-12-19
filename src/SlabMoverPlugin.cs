@@ -224,7 +224,11 @@ namespace SlabMover
             if (Input.GetKeyDown(KeyCode.Keypad3)) _queuedShift.y -= rise;
         }
 
-        private void LateUpdate() => Mover.HoldGhost();
+        private void LateUpdate()
+        {
+            Mover.HoldGhost();
+            Mover.CheckGhost();
+        }
 
         private void TrackBoard()
         {
@@ -418,7 +422,7 @@ namespace SlabMover
                     if (design == null) return null;
                     if (Library.Find(named.name) != null)
                         return $"The library already has a design called {named.name}; {cmd.name}'s stays under its old name.";
-                    Library.Save(named.name, Convert.FromBase64String(design.code), design.pieces);
+                    Library.Save(named.name, Convert.FromBase64String(design.code), design.pieces, design.boxes);
                     Library.Remove(cmd.name);
                     return null;
                 case "place":

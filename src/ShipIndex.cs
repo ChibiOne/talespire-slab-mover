@@ -133,6 +133,7 @@ namespace SlabMover
         public int pieces;
         public string saved;   // when, as ISO 8601
         public string code;
+        public List<Bounds> boxes = new List<Bounds>(); // each piece's box in the slab's own space (older designs: none)
     }
 
     /// <summary>The library: ship designs saved once defined, to place on any board of any campaign.</summary>
@@ -154,6 +155,11 @@ namespace SlabMover
                     {
                         var o = Json.Parse(File.ReadAllText(file)) as Dictionary<string, object>;
                         var s = new SavedSlab { name = o.GetStr("name"), pieces = (int)o.GetNum("pieces"), saved = o.GetStr("saved"), code = o.GetStr("code") };
+                        // [cx, cy, cz, sx, sy, sz] each
+                        foreach (var b in o.GetArr("boxes"))
+                            if (b is List<object> v && v.Count == 6 && v.TrueForAll(n => n is double))
+                                s.boxes.Add(new Bounds(new Vector3((float)(double)v[0], (float)(double)v[1], (float)(double)v[2]),
+                                    new Vector3((float)(double)v[3], (float)(double)v[4], (float)(double)v[5])));
                         if (!string.IsNullOrEmpty(s.name) && !string.IsNullOrEmpty(s.code)) _cache.Add(s);
                     }
                     catch (Exception e)
@@ -187,14 +193,18 @@ namespace SlabMover
         }
 
         /// <summary>Saves (or replaces) a design under its name.</summary>
-        public static void Save(string name, byte[] packed, int pieces)
+        public static void Save(string name, byte[] packed, int pieces, List<Bounds> boxes)
         {
-            var entry = new SavedSlab { name = name, pieces = pieces, saved = DateTime.Now.ToString("s"), code = Convert.ToBase64String(packed) };
+            var entry = new SavedSlab { name = name, pieces = pieces, saved = DateTime.Now.ToString("s"), code = Convert.ToBase64String(packed), boxes = boxes };
+            string R(float f) => Json.Num(Math.Round(f, 3));
+            var boxJson = new List<string>();
+            foreach (var b in boxes)
+                boxJson.Add(Json.Arr(new[] { R(b.center.x), R(b.center.y), R(b.center.z), R(b.size.x), R(b.size.y), R(b.size.z) }));
             try
             {
                 Directory.CreateDirectory(Folder);
                 File.WriteAllText(FileOf(name), Json.Obj(("name", Json.Str(entry.name)), ("pieces", Json.Num(entry.pieces)),
-                    ("saved", Json.Str(entry.saved)), ("code", Json.Str(entry.code))) + "\n");
+                    ("saved", Json.Str(entry.saved)), ("code", Json.Str(entry.code)), ("boxes", Json.Arr(boxJson))) + "\n");
             }
             catch (Exception e)
             {

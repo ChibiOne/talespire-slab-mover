@@ -40,7 +40,19 @@ namespace SlabMover
             public List<LivePiece> Pieces = new List<LivePiece>();
             public float3 Base;
             public int CopiedId;
+            public Footprint Footprint;        // its pieces' boxes in slab space, for the overlap check (null: none)
+            public HashSet<string> Ignore;     // a move: the ship's own pieces, deleted as it lands, don't count
+            public string LibraryName;         // placed from the library: its design, to give it boxes once it lands
+            public int LibraryPieces;
         }
+
+        // the ghost's overlap check (see Clash): where it was last checked, and whether it overlaps there
+        private const int MaxShownClashes = 40;
+        private static string _ghostAt;
+        private static bool _ghostClash, _blocked;
+        private static readonly MethodInfo SnapInfo = typeof(Slab).GetMethod("CalculateCommonSnapInfo", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo SlabAngle = typeof(Slab).GetField("_angleI", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo ToolValid = typeof(SlabBuilderBoardTool).GetField("_inValidPosition", BindingFlags.NonPublic | BindingFlags.Instance);
 
         private static Pending _pending;
         // bumped when the board changes or everything is cancelled: a landing from before then saves nothing
@@ -115,8 +127,63 @@ namespace SlabMover
                 slab.Transform.position = MouseManager.CalculateBuildHeightPosition();
         }
 
+        /// <summary>
+        /// While a ship's ghost is on the cursor: where the game would paste it now (the slab's own snapped paste
+        /// position and turn), and whether it would overlap other pieces there. If it would, the ghost is outlined in
+        /// red with the pieces it hits, and the slab tool is told the spot is not valid, so a click does not paste.
+        /// </summary>
+        public static void CheckGhost()
+        {
+            Pending p = _pending;
+            var tool = BoardToolManager.CurrentTool is SlabBuilderBoardTool ? SlabToolInstance?.GetValue(null) : null;
+            Slab slab = tool != null ? SlabToolSlab?.GetValue(tool) as Slab : null;
+            Board board = BoardSessionManager.Board;
+            Copied copied = board != null ? board.GetMostRecentCopied_LocalOnly() : null;
+            if (p == null || p.Footprint == null || slab == null || copied == null || copied.Id != p.CopiedId || SnapInfo == null || SlabAngle == null)
+            {
+                ClearGhostCheck();
+                return;
+            }
+            var args = new object[3];
+            SnapInfo.Invoke(slab, args);
+            float3 position = (float3)args[2];
+            byte angle = (byte)SlabAngle.GetValue(slab);
+            string at = $"{position.x:0.00},{position.y:0.00},{position.z:0.00},{angle}";
+            if (at != _ghostAt)
+            {
+                _ghostAt = at;
+                float3 origin = copied.RoughBoundsInfo.Origin;
+                var hits = Clash.At(board, p.Footprint, position, angle, origin, p.Ignore, MaxShownClashes);
+                bool clash = hits.Count > 0;
+                if (clash)
+                {
+                    var boxes = new List<Bounds> { Clash.ToWorld(p.Footprint.All, position, AssetMath.DecodeAngleToQuaternion(angle), origin) };
+                    foreach (var h in hits) boxes.Add(h.Bounds);
+                    ClashOutline.Show(boxes);
+                }
+                else ClashOutline.Hide();
+                if (clash && !_ghostClash)
+                    SlabMoverPlugin.Say($"That spot overlaps {(hits.Count >= MaxShownClashes ? $"{MaxShownClashes}+" : hits.Count.ToString())} piece(s) (outlined in red): move it and click again.");
+                _ghostClash = clash;
+            }
+            if (_ghostClash) ToolValid?.SetValue(tool, false);
+        }
+
+        private static void ClearGhostCheck()
+        {
+            if (_ghostAt == null && !_ghostClash) return;
+            _ghostAt = null;
+            _ghostClash = false;
+            ClashOutline.Hide();
+        }
+
+        /// <summary>Whether a paste of the pending ship at position, turned by angle, would overlap other pieces.</summary>
+        private static bool Overlaps(Board board, Pending p, Copied copied, float3 position, byte angle) =>
+            p.Footprint != null && Clash.At(board, p.Footprint, position, angle, copied.RoughBoundsInfo.Origin, p.Ignore, 1).Count > 0;
+
         private static void EndPlacing()
         {
+            ClearGhostCheck();
             if (!Placing) return;
             Placing = false;
             BuildPlane plane = BoardToolManager.BuildPlane;
@@ -146,15 +213,17 @@ namespace SlabMover
                 yield break;
             }
             _pending = pending;
+            _blocked = false;
             float3 slabOrigin = copied.RoughBoundsInfo.Origin;
             // straight shift: pasteOrigin - slabOrigin = base + shift, so every piece lands at its origin + shift
             board.PasteCopied(pending.Base + slabOrigin + shift, 0);
             if (_pending == pending)
             {
-                // the paste hook did not take it (something else on the game's clipboard): nothing moved
+                // the paste hook did not take it: it would overlap other pieces, or something else was on the game's
+                // clipboard. Nothing moved.
                 _pending = null;
                 Busy = false;
-                SlabMoverPlugin.Say("The move did not go through; try again.");
+                SlabMoverPlugin.Say(_blocked ? $"{ship.name} would run into other pieces there; it stays where it is." : "The move did not go through; try again.");
             }
         }
 
@@ -212,10 +281,18 @@ namespace SlabMover
                 SlabMoverPlugin.Say(error);
                 return false;
             }
+            var boxes = new List<Bounds>();
+            foreach (var piece in pieces) boxes.Add(new Bounds(piece.Bounds.center - (Vector3)basePos, piece.Bounds.size));
+            HashSet<string> own = null;
+            if (move)
+            {
+                own = new HashSet<string>();
+                foreach (var piece in pieces) own.Add(piece.Key);
+            }
             pending = new Pending
             {
                 Ship = move ? ship : null, NewName = move ? null : ShipIndex.FreeName(ship.name + " copy"),
-                Pieces = pieces, Base = basePos, CopiedId = copied.Id,
+                Pieces = pieces, Base = basePos, CopiedId = copied.Id, Footprint = new Footprint(boxes), Ignore = own,
             };
             return true;
         }
@@ -321,7 +398,13 @@ namespace SlabMover
                 return;
             }
             // slab space: Base zero, as for any pasted code
-            _pending = new Pending { NewName = ShipIndex.FreeName(saved.name), Base = float3.zero, CopiedId = copied.Id };
+            _pending = new Pending
+            {
+                NewName = ShipIndex.FreeName(saved.name), Base = float3.zero, CopiedId = copied.Id,
+                // a design saved before designs kept their pieces' boxes can't be checked; it gets them once it lands
+                Footprint = saved.boxes.Count > 0 ? new Footprint(saved.boxes) : null,
+                LibraryName = saved.name, LibraryPieces = saved.pieces,
+            };
             SlabBuilderBoardTool.SpawnSlab(Slab.Spawn(copied));
             SlabMoverPlugin.Say($"Click where {saved.name} goes.");
         }
@@ -329,13 +412,16 @@ namespace SlabMover
         /// <summary>Puts a ship's design in the library (every board, every campaign).</summary>
         public static void SaveDesign(string name, List<LivePiece> pieces)
         {
-            byte[] packed = Pack(pieces, out _);
+            byte[] packed = Pack(pieces, out float3 basePos);
             if (packed.Length > 30 * 1024)
             {
                 SlabMoverPlugin.Say($"{name} is too big for one slab ({packed.Length / 1024} KB); not saved to the library.");
                 return;
             }
-            Library.Save(name, packed, pieces.Count);
+            // each piece's box in the slab's own space, for the overlap check when it is placed again
+            var boxes = new List<Bounds>();
+            foreach (var p in pieces) boxes.Add(new Bounds(p.Bounds.center - (Vector3)basePos, p.Bounds.size));
+            Library.Save(name, packed, pieces.Count, boxes);
         }
 
         // ---- deleting ----
@@ -405,8 +491,16 @@ namespace SlabMover
             Pending p;
             if (_pending != null && copied.Id == _pending.CopiedId)
             {
+                // a spot that would overlap other pieces is refused: the ghost stays, to be put somewhere else
+                if (Overlaps(board, _pending, copied, position, angle))
+                {
+                    _blocked = true;
+                    SlabMoverPlugin.Say("That spot overlaps other pieces (outlined in red): move it and click again.");
+                    return false;
+                }
                 p = _pending;
                 _pending = null;
+                ClearGhostCheck();
             }
             else if (_indexNextPaste != null)
             {
@@ -541,6 +635,9 @@ namespace SlabMover
                 var landed = new List<PieceKey>();
                 foreach (var piece in landedPieces) landed.Add(Pieces.KeyOf(in piece.Layout, in piece.Placeable));
                 if (p.SaveToLibrary && landedPieces.Count > 0) SaveDesign(p.NewName, landedPieces);
+                // a library design from before boxes were kept: what landed whole is the design, now with its boxes
+                if (p.LibraryName != null && p.Footprint == null && landedPieces.Count == p.LibraryPieces)
+                    SaveDesign(p.LibraryName, landedPieces);
                 if (p.Ship != null)
                 {
                     p.Ship.pieces = landed;
@@ -622,6 +719,7 @@ namespace SlabMover
         public static void Cancel()
         {
             EndPlacing();
+            ClearGhostCheck();
             _generation++;
             _pending = null;
             _indexNextPaste = null;

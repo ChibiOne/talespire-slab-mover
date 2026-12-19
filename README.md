@@ -35,6 +35,10 @@ The controls are in the **Slab Mover** symbiote (side panel). The plugin does th
 - **Move** (or Ctrl+X): the ship rides the cursor at its own height. The game's build plane is set to the ship's
   keel for the move, so raising or lowering the build plane lifts or lowers it, and your build plane is put back
   afterwards. Click to drop it. Minis standing on its pieces, or flying up to 4 tiles above them, are carried along.
+  A spot where the ship would sink into other pieces is refused: the ghost and the pieces it would hit are outlined
+  in red and a click does nothing, so you can try another spot. (Touching is fine: a hull against a dock.) The same
+  goes for nudges and steering, and for placing from the library (a design saved by an older version gets the check
+  after it has been placed once).
 - **Copy** (or Ctrl+C): places a copy as a new ship, without minis.
 - **Delete** (click twice, or the Delete key).
 - **Nudge**: the arrow pad moves the selected ship a tile; Up and Down move it half a tile. Hold a button to keep
