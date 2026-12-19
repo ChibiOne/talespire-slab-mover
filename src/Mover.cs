@@ -47,7 +47,6 @@ namespace SlabMover
         private static int _generation;
         private const float LandingPoll = 0.1f, LandingTimeout = 3f;
         private static string _indexNextPaste;
-        private static NativeArray<byte> _lastPacked;
 
         public static bool Busy { get; private set; }
         public static string IndexNextPasteName => _indexNextPaste;
@@ -263,14 +262,16 @@ namespace SlabMover
             }
         }
 
-        /// <summary>A compressed slab onto the game's clipboard, as pasting its code would put it there.</summary>
+        /// <summary>
+        /// A compressed slab onto the game's clipboard as its code, exactly as pasting a slab code puts it there, so the
+        /// game reads it into memory of its own. (Handing it our own persistent buffer instead, PushDataToTsClipboard,
+        /// left TaleSpire hung on quit after a ship was placed -- seen twice, 2026-12-19.)
+        /// </summary>
         private static bool Push(Board board, byte[] packed, int pieces, out Copied copied, out string error)
         {
             copied = null;
             error = null;
-            if (_lastPacked.IsCreated) _lastPacked.Dispose();
-            _lastPacked = new NativeArray<byte>(packed, Allocator.Persistent);
-            switch (board.PushDataToTsClipboard(_lastPacked, out copied))
+            switch (board.PushStringToTsClipboard(Convert.ToBase64String(packed), out copied))
             {
                 case PushToTsClipboardResult.Success:
                     return true;
@@ -542,7 +543,6 @@ namespace SlabMover
             _pending = null;
             _indexNextPaste = null;
             Busy = false;
-            if (_lastPacked.IsCreated) _lastPacked.Dispose();
         }
     }
 }

@@ -92,6 +92,7 @@ namespace SlabMover
         private void OnDestroy()
         {
             SetSteering(false);
+            Mover.Cancel(); // a placement under way: the build plane and the slab tool put back
             _server?.Dispose();
         }
 

@@ -4,6 +4,8 @@
 
 - The plugin installs its side panel (the Slab Mover symbiote) in TaleSpire's `Symbiotes` folder when the game
   starts, and keeps it matching the plugin, so a mod manager install is the whole install.
+- TaleSpire no longer hangs when you quit after placing a ship: the ship's slab goes to the game's clipboard as a slab
+  code, which the game copies, instead of a buffer of the plugin's own that was never let go.
 
 ## 0.3.2
 
