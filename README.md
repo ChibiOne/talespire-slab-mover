@@ -8,6 +8,18 @@ its own selection: exactly the pieces in a ship's index, lit with the game's hig
 every client already understands: the ship's pieces built into a slab, the game's paste, and deletes of exactly the
 old pieces. Players need nothing installed.
 
+## Install
+
+With r2modman (or another Thunderstore mod manager): install **SlabMover**. BepInExPack for TaleSpire is installed
+with it. Start TaleSpire with **Start modded**. The plugin installs its side panel, the **Slab Mover** symbiote, in
+TaleSpire's `Symbiotes` folder when the game starts (and updates it with the plugin), so there is nothing else to
+install. Open it from the Symbiotes panel.
+
+By hand: install BepInExPack for TaleSpire, put `SlabMover.dll` and the `symbiote` folder in
+`BepInEx/plugins/SlabMover/`, and start the game once.
+
+Only the GM needs it.
+
 ## Use (GM, in GM mode)
 
 The controls are in the **Slab Mover** symbiote (side panel). The plugin does the work; the panel talks to it on
@@ -45,7 +57,8 @@ from what landed.
 Config (`BepInEx/config/org.chibi.slabmover.cfg`): `MiniDelaySeconds` (0.75), `NudgeTiles` (1), `NudgeRiseTiles`
 (0.5), `NumpadNudges` (off), `Port` (47914), and `Token`.
 
-Install the symbiote by putting (or linking) `symbiote/SlabMover` in TaleSpire's `Symbiotes` folder.
+A `Symbiotes/SlabMover` folder that is a link (a checkout of this repo linked in while working on the panel) is left
+alone: the plugin only writes `connection.js` into it.
 
 ## Limits
 
@@ -62,13 +75,4 @@ Install the symbiote by putting (or linking) `symbiote/SlabMover` in TaleSpire's
 in the r2modman profile. It builds against the game's own libraries (`TaleSpire_Data/Managed`). The paths are in
 `src/SlabMover.csproj`.
 
-## Status
-
-0.3.2 (review fixes): request bodies read off the game's main thread and capped at 16 KB; JSON nesting limited; "null" origins refused; a failed move can no longer leave the plugin busy; moves wait for the ship to land instead of fixed delays (no mini delay when nobody is aboard); a board change mid-move saves nothing to the new board; safe library file names; name-the-next-paste can be cancelled; deleting a ship clears its turn line.
-0.3.1: minis aboard are put down with the game's own drop, so they move on every screen and keep their places.
-0.3.0: steering with WASD (camera keys off meanwhile); per-ship speed and a turn line measured from the ship's centre.
-0.2.1: ship lists and the library are written with the plugin's own JSON. Unity's JsonUtility had saved every
-board's ship list as `{}`, so ships vanished from the panel. A board that is briefly loading no longer reloads its list.
-0.2.0: controls moved to a side-panel symbiote (the in-game window let clicks through to the board); a moved ship
-starts at its own height on the build plane; numpad nudges off by default; a library of ship designs for any board.
-0.1.0: first build. Tried in game: worked "pretty well".
+Release notes are in `CHANGELOG.md`. Released under the MIT license; see `LICENSE`.

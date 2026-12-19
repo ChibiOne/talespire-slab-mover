@@ -27,7 +27,7 @@ namespace SlabMover
     {
         public const string Guid = "org.chibi.slabmover";
         public const string Name = "Slab Mover";
-        public const string Version = "0.3.2";
+        public const string Version = "0.4.0";
 
         internal static SlabMoverPlugin Instance;
         internal static ManualLogSource Log;
@@ -84,6 +84,7 @@ namespace SlabMover
             {
                 Logger.LogError($"The panel link could not open port {_port.Value}: {e.Message}");
             }
+            InstallPanel();
             WriteConnection();
             Logger.LogInfo($"{Name} {Version} loaded");
         }
@@ -94,10 +95,51 @@ namespace SlabMover
             _server?.Dispose();
         }
 
+        private static string SymbioteFolder => Path.Combine(Application.persistentDataPath, "Symbiotes", "SlabMover");
+
+        /// <summary>
+        /// Installs the panel the package ships beside this DLL (symbiote/SlabMover) as TaleSpire's own Slab Mover
+        /// symbiote, so a mod manager install is the whole install and the panel always matches the plugin. Files that
+        /// differ are replaced; connection.js is left to WriteConnection. A folder that is a link (a developer's own
+        /// checkout linked in) is never written into.
+        /// </summary>
+        private void InstallPanel()
+        {
+            string here = Path.GetDirectoryName(Info.Location) ?? "";
+            string source = new[] { Path.Combine(here, "symbiote", "SlabMover"), Path.Combine(here, "SlabMover") }
+                .FirstOrDefault(d => File.Exists(Path.Combine(d, "manifest.json")));
+            if (source == null) return; // a hand install without the panel: it may be installed some other way
+            string target = SymbioteFolder;
+            try
+            {
+                if (Directory.Exists(target) && new DirectoryInfo(target).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    Logger.LogInfo($"The Slab Mover symbiote at {target} is a link; left as it is.");
+                    return;
+                }
+                int copied = 0;
+                foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    string rel = file.Substring(source.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (rel == "connection.js") continue;
+                    string dest = Path.Combine(target, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                    if (File.Exists(dest) && File.ReadAllBytes(dest).SequenceEqual(File.ReadAllBytes(file))) continue;
+                    File.Copy(file, dest, true);
+                    copied++;
+                }
+                if (copied > 0) Logger.LogInfo($"Installed the Slab Mover panel ({copied} files) in {target}.");
+            }
+            catch (Exception e)
+            {
+                Logger.LogError($"Could not install the Slab Mover panel in {target}: {e.Message}");
+            }
+        }
+
         /// <summary>Tells the symbiote where to find this plugin: connection.js in its own folder.</summary>
         private void WriteConnection()
         {
-            string folder = Path.Combine(Application.persistentDataPath, "Symbiotes", "SlabMover");
+            string folder = SymbioteFolder;
             try
             {
                 if (!Directory.Exists(folder))

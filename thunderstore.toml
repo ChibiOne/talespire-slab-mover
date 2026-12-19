@@ -1,0 +1,15 @@
+# Thunderstore upload settings for tcli (the package itself is built by package.py).
+#   tcli publish --file dist/Gamemastery-SlabMover-<version>.zip  (the version is the zip manifest's)
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+namespace = "Gamemastery"
+name = "SlabMover"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = ["talespire"]
+
+[publish.categories]
+talespire = ["tools", "networked"]
