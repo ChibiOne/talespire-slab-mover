@@ -6,6 +6,9 @@
   starts, and keeps it matching the plugin, so a mod manager install is the whole install.
 - TaleSpire no longer hangs when you quit after placing a ship: the ship's slab goes to the game's clipboard as a slab
   code, which the game copies, instead of a buffer of the plugin's own that was never let go.
+- Moving a ship onto or into other pieces no longer reloads the board and leaves the ship half listed. Its old place
+  is cleared in a few box deletes round whatever it overlaps (not a thousand one-piece deletes), the paste waits for
+  them to land, and a board that reloads mid-move leaves the ship's list as it was.
 
 ## 0.3.2
 

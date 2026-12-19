@@ -46,6 +46,13 @@ namespace SlabMover
         // bumped when the board changes or everything is cancelled: a landing from before then saves nothing
         private static int _generation;
         private const float LandingPoll = 0.1f, LandingTimeout = 3f;
+        // deleting a ship that shares its box with other pieces: split into boxes of only its own pieces, each one box
+        // delete, down to this many pieces, which go one by one. A thousand single deletes with the paste on their heels
+        // made TaleSpire commit out of order and reload the board (seen 2026-12-19), leaving the ship half indexed.
+        private const int SingleDeletesFrom = 6, SplitDepth = 12;
+        // how long a paste waits for a split delete to be gone from the board before it goes ahead anyway
+        private const float DeleteWait = 5f;
+        private static bool _replaying;
         private static string _indexNextPaste;
 
         public static bool Busy { get; private set; }
@@ -173,10 +180,10 @@ namespace SlabMover
                 SlabMoverPlugin.Say($"None of {ship.name}'s pieces are here (is that part of the board loaded?).");
                 return;
             }
-            bool box = DeletePieces(board, pieces);
+            int ops = DeletePieces(board, pieces);
             ShipIndex.Current.ships.Remove(ship);
             ShipIndex.Save();
-            SlabMoverPlugin.Say($"Deleted {ship.name}: {pieces.Count} pieces" + (box ? " (one box delete)." : " (piece by piece)."));
+            SlabMoverPlugin.Say($"Deleted {ship.name}: {pieces.Count} pieces" + (ops == 1 ? " (one box delete)." : $" ({ops} deletes)."));
         }
 
         private static bool Prepare(Board board, Ship ship, bool move, out Pending pending, out Copied copied)
@@ -334,10 +341,22 @@ namespace SlabMover
         // ---- deleting ----
 
         /// <summary>Deletes exactly these pieces; true if one box delete could do it.</summary>
-        private static bool DeletePieces(Board board, List<LivePiece> pieces)
+        /// <summary>
+        /// Deletes the pieces in as few operations as it can: one box delete when the ship's box holds nothing else,
+        /// else the ship split (longest side, at the middle piece) into boxes that hold only its own pieces, each a box
+        /// delete, and one-by-one deletes only for the few pieces where it overlaps something. Returns how many
+        /// operations went out (1 = a single box delete).
+        /// </summary>
+        private static int DeletePieces(Board board, List<LivePiece> pieces)
         {
             var mine = new HashSet<string>();
             foreach (var p in pieces) mine.Add(p.Key);
+            return DeleteSplit(board, pieces, mine, 0);
+        }
+
+        private static int DeleteSplit(Board board, List<LivePiece> pieces, HashSet<string> mine, int depth)
+        {
+            if (pieces.Count == 0) return 0;
             Bounds box = Pieces.BoxOf(pieces);
             // a hair smaller, so pieces merely touching its faces from outside are not caught
             box.Expand(-0.02f);
@@ -351,12 +370,22 @@ namespace SlabMover
             if (clean)
             {
                 board.DeleteAssetsInSelection(board.MakeSelection(box));
-                return true;
+                return 1;
             }
-            foreach (var p in pieces)
-                board.DeleteSingleAsset(p.Layout.ObjectId, p.Placeable.PackedRotationAndSpareBits.ToPackedPlaceableRot(),
-                    new Selection(p.Bounds, p.Layout.HistoryIds), p.Zone.Coord, p.Owner);
-            return false;
+            if (pieces.Count <= SingleDeletesFrom || depth >= SplitDepth)
+            {
+                foreach (var p in pieces)
+                    board.DeleteSingleAsset(p.Layout.ObjectId, p.Placeable.PackedRotationAndSpareBits.ToPackedPlaceableRot(),
+                        new Selection(p.Bounds, p.Layout.HistoryIds), p.Zone.Coord, p.Owner);
+                return pieces.Count;
+            }
+            Vector3 size = box.size;
+            int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            var sorted = new List<LivePiece>(pieces);
+            sorted.Sort((a, b) => a.Bounds.center[axis].CompareTo(b.Bounds.center[axis]));
+            int half = sorted.Count / 2;
+            return DeleteSplit(board, sorted.GetRange(0, half), mine, depth + 1)
+                + DeleteSplit(board, sorted.GetRange(half, sorted.Count - half), mine, depth + 1);
         }
 
         // ---- the paste ----
@@ -364,13 +393,15 @@ namespace SlabMover
         [HarmonyPatch(typeof(Board), nameof(Board.PasteCopied))]
         private static class PastePatch
         {
-            private static void Prefix(Board __instance, float3 position, byte angle) => OnPaste(__instance, position, angle);
+            // false: the paste is held back until the ship's old pieces are gone, then made again (see OnPaste)
+            private static bool Prefix(Board __instance, float3 position, byte angle) => _replaying || OnPaste(__instance, position, angle);
         }
 
-        private static void OnPaste(Board board, float3 position, byte angle)
+        /// <summary>Whether the game's paste goes ahead now (false: DeferredPaste makes it once the old ship is gone).</summary>
+        private static bool OnPaste(Board board, float3 position, byte angle)
         {
             Copied copied = board.GetMostRecentCopied_LocalOnly();
-            if (copied == null) return;
+            if (copied == null) return true;
             Pending p;
             if (_pending != null && copied.Id == _pending.CopiedId)
             {
@@ -382,7 +413,7 @@ namespace SlabMover
                 p = new Pending { NewName = _indexNextPaste, Base = float3.zero, SaveToLibrary = true };
                 _indexNextPaste = null;
             }
-            else return;
+            else return true;
 
             float3 slabOrigin = copied.RoughBoundsInfo.Origin;
             quaternion turn = AssetMath.DecodeAngleToQuaternion(angle);
@@ -401,18 +432,63 @@ namespace SlabMover
             foreach (var piece in Pieces.In(board, landing)) before.Add(piece.Key);
 
             var riders = new List<(CreatureBoardAsset mini, float3 at)>();
+            int ops = 0;
             if (p.Ship != null)
             {
                 riders = Riders(p.Pieces);
                 foreach (var piece in p.Pieces) before.Remove(piece.Key); // gone by the time we look: anything there is new
-                bool box = DeletePieces(board, p.Pieces);
-                SlabMoverPlugin.Log.LogInfo($"{p.Ship.name}: {p.Pieces.Count} pieces deleted " + (box ? "by box" : "one by one") + $", {riders.Count} minis aboard");
+                ops = DeletePieces(board, p.Pieces);
+                SlabMoverPlugin.Log.LogInfo($"{p.Ship.name}: {p.Pieces.Count} pieces deleted in {ops} operation(s), {riders.Count} minis aboard");
                 LastShip = p.Ship.name;
                 LastTurned = angle != 0;
                 LastShift = Place(p.Pieces[0].Placeable.WorldOrigin) - p.Pieces[0].Placeable.WorldOrigin;
             }
             Busy = true;
-            SlabMoverPlugin.Instance.StartCoroutine(AfterPaste(p, Place, angle, landing, before, riders));
+            var after = AfterPaste(p, Place, angle, landing, before, riders);
+            // one box delete goes with the paste as it always has; a split delete is left to land first, so the paste's
+            // pieces never arrive ahead of the deletes
+            if (ops <= 1)
+            {
+                SlabMoverPlugin.Instance.StartCoroutine(after);
+                return true;
+            }
+            SlabMoverPlugin.Instance.StartCoroutine(DeferredPaste(board, p, position, angle, after));
+            return false;
+        }
+
+        /// <summary>The paste held back by OnPaste: made once the ship's old pieces are gone (or DeleteWait has passed).</summary>
+        private static IEnumerator DeferredPaste(Board board, Pending p, float3 position, byte angle, IEnumerator after)
+        {
+            int generation = _generation;
+            for (float waited = 0; waited < DeleteWait; waited += LandingPoll)
+            {
+                yield return new WaitForSeconds(LandingPoll);
+                if (generation != _generation || BoardSessionManager.Board != board || !BoardSessionManager.InBoard)
+                {
+                    Busy = false;
+                    yield break;
+                }
+                var left = new HashSet<string>();
+                foreach (var piece in p.Pieces) left.Add(piece.Key);
+                bool gone = true;
+                foreach (var piece in Pieces.In(board, Pieces.BoxOf(p.Pieces)))
+                    if (left.Contains(piece.Key))
+                    {
+                        gone = false;
+                        break;
+                    }
+                if (gone) break;
+            }
+            _replaying = true;
+            try
+            {
+                board.PasteCopied(position, angle);
+            }
+            finally
+            {
+                _replaying = false;
+            }
+            yield return after;
         }
 
         private static IEnumerator AfterPaste(Pending p, Func<float3, float3> place, byte angle, Bounds landing, HashSet<string> before,
@@ -434,6 +510,13 @@ namespace SlabMover
                 {
                     yield return new WaitForSeconds(LandingPoll);
                     if (generation != _generation) yield break; // the board changed under us: nothing of this belongs there
+                    if (BoardSessionManager.Board != board || !BoardSessionManager.InBoard)
+                    {
+                        // the board reloaded mid-move (TaleSpire resyncs it when its operations go out of order): what
+                        // landed can't be told from what was there, so the ship's index is left as it was
+                        SlabMoverPlugin.Say($"The board reloaded during the move; {p.Ship?.name ?? p.NewName}'s list was not changed. Check it and move it again.");
+                        yield break;
+                    }
                     landedPieces = Landed(board, landing, before);
                     if (expect >= 0 ? landedPieces.Count >= expect : landedPieces.Count > 0 && landedPieces.Count == lastCount) break;
                     lastCount = landedPieces.Count;
