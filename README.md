@@ -68,8 +68,11 @@ alone: the plugin only writes `connection.js` into it.
 
 - One slab is at most 30 KB compressed, which is roughly 3,500 pieces. A bigger ship has to be split into two ships.
 - If the ship's box holds nothing but the ship, the old pieces go in one box delete. Otherwise (for example when
-  docked beside a tower) they go one delete per piece. That is one message and one undo step each, so the game's
-  Ctrl+Z cannot undo such a move in one press.
+  docked beside a tower) the ship is split into smaller boxes that hold only its own pieces, and only the few pieces
+  right where it overlaps something are deleted one at a time. Each delete is its own undo step, so the game's Ctrl+Z
+  may need several presses to undo such a move; Undo move does it in one.
+- A ship can't be put where it would sink into other pieces (see Move), and a design saved by a version before 0.4.0
+  is only checked from its second placement on.
 - Undo move only works for straight moves. A turned ship has to be placed back by hand.
 - Only the loaded part of the board can be moved.
 

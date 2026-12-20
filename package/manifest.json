@@ -1,6 +1,6 @@
 {
     "name": "SlabMover",
-    "version_number": "0.4.0",
+    "version_number": "0.4.1",
     "website_url": "https://github.com/ChibiOne/talespire-slab-mover",
     "description": "GM tool: name a slab (an airship) and select, move, steer, copy or delete it as one thing, the minis aboard keeping their places. Side panel included.",
     "dependencies": [

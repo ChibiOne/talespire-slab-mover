@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- README: the limits describe how a move beside other pieces clears its old place now (split box deletes, a few
+  single deletes where it overlaps), and the overlap check for older library designs. No change to the plugin.
+
 ## 0.4.0
 
 - The plugin installs its side panel (the Slab Mover symbiote) in TaleSpire's `Symbiotes` folder when the game
