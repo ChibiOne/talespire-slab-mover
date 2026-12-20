@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- your own TaleSpire and r2modman profile folders, if not the defaults below: copy local.props.example to
+       local.props (not committed) and edit it, or pass -p:TaleSpire=... -p:Profile=... -->
+  <Import Project="local.props" Condition="Exists('local.props')" />
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>SlabMover</AssemblyName>
@@ -10,8 +13,10 @@
     <NoStdLib>true</NoStdLib>
     <FrameworkPathOverride>$(Managed)</FrameworkPathOverride>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <!-- where TaleSpire and the r2modman profile live; override with -p:TaleSpire=... -p:Profile=... -->
+    <!-- where TaleSpire and the r2modman profile live: Steam's and r2modman's default places -->
+    <TaleSpire Condition="'$(TaleSpire)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">C:\Program Files (x86)\Steam\steamapps\common\TaleSpire</TaleSpire>
     <TaleSpire Condition="'$(TaleSpire)' == ''">$(HOME)/.local/share/Steam/steamapps/common/TaleSpire</TaleSpire>
+    <Profile Condition="'$(Profile)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(APPDATA)\r2modmanPlus-local\TaleSpire\profiles\Default</Profile>
     <Profile Condition="'$(Profile)' == ''">$(HOME)/.config/r2modmanPlus-local/TaleSpire/profiles/Default</Profile>
     <Managed>$(TaleSpire)/TaleSpire_Data/Managed</Managed>
   </PropertyGroup>

@@ -1,0 +1,7 @@
+<!-- Copy to local.props (beside SlabMover.csproj) and point these at your TaleSpire install and r2modman profile. -->
+<Project>
+  <PropertyGroup>
+    <TaleSpire>D:\SteamLibrary\steamapps\common\TaleSpire</TaleSpire>
+    <Profile>C:\Users\you\AppData\Roaming\r2modmanPlus-local\TaleSpire\profiles\Default</Profile>
+  </PropertyGroup>
+</Project>

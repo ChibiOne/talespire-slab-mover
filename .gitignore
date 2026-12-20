@@ -2,3 +2,4 @@ bin/
 obj/
 symbiote/SlabMover/connection.js
 dist/
+src/local.props

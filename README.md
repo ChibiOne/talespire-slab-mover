@@ -76,7 +76,9 @@ alone: the plugin only writes `connection.js` into it.
 ## Build
 
 `cd src && dotnet build -c Release`, then copy `bin/Release/net472/SlabMover.dll` to `BepInEx/plugins/SlabMover/`
-in the r2modman profile. It builds against the game's own libraries (`TaleSpire_Data/Managed`). The paths are in
-`src/SlabMover.csproj`.
+in the r2modman profile. It builds against the game's own libraries (`TaleSpire_Data/Managed`) and BepInEx from the
+profile, found in Steam's and r2modman's default places; if yours are elsewhere, copy `src/local.props.example` to
+`src/local.props` and edit it (or pass `-p:TaleSpire=... -p:Profile=...`). `python3 package.py` builds the
+Thunderstore zip.
 
 Release notes are in `CHANGELOG.md`. Released under the MIT license; see `LICENSE`.
